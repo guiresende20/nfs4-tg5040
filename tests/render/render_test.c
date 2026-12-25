@@ -133,14 +133,35 @@ static int mktex(int n, int fmt)
     return h;
 }
 
-/* RENDER_TEST_DEVICE=1: som (um tom de meio segundo) e controles (12 s registrando eixos e botões) */
+/* texto na tela do aparelho: letras de 3x5, cada linha um dígito octal */
+static void texto(float x, float y, float s, unsigned cor, const char *t)
+{
+    static const char *const f[128] = {
+        ['A'] = "25755", ['B'] = "65656", ['C'] = "34443", ['D'] = "65556", ['E'] = "74647", ['F'] = "74644", ['G'] = "34553",
+        ['H'] = "55755", ['I'] = "72227", ['J'] = "11152", ['K'] = "55655", ['L'] = "44447", ['M'] = "57755", ['N'] = "65555",
+        ['O'] = "25552", ['P'] = "65644", ['Q'] = "25563", ['R'] = "65655", ['S'] = "34216", ['T'] = "72222", ['U'] = "55557",
+        ['V'] = "55552", ['W'] = "55775", ['X'] = "55255", ['Y'] = "55222", ['Z'] = "71247", ['0'] = "75557", ['1'] = "26227",
+        ['2'] = "61247", ['3'] = "71317", ['4'] = "55711", ['5'] = "74616", ['6'] = "34757", ['7'] = "71222", ['8'] = "75757",
+        ['9'] = "75716", ['/'] = "11244", [':'] = "02020" };
+    int r, c;
+    for (; *t; t++, x += 4 * s)
+        for (r = 0; f[(unsigned char)*t & 127] != NULL && r < 5; r++)
+            for (c = 0; c < 3; c++)
+                if ((f[(unsigned char)*t & 127][r] - '0') >> (2 - c) & 1)
+                    rect(x + c * s, y + r * s, x + (c + 1) * s, y + (r + 1) * s, cor);
+}
+
+static const char *const k_nome[] = { "A", "B", "X", "Y", "L", "R", "L2", "R2", "SELECT", "START", "CIMA", "BAIXO", "ESQ",
+                                      "DIR", "ANALOG E", "ANALOG D" };
+
+/* RENDER_TEST_DEVICE=1: som (um tom de meio segundo) e controles (até 30 s mostrando e registrando eixos e botões) */
 static void device_probe(void)
 {
     SDL_AudioSpec sp = { SDL_AUDIO_S16, 2, 44100 };
     SDL_AudioStream *au;
     SDL_JoystickID *ids;
     Uint64 end;
-    int i, n = 0;
+    int i, n = 0, feito = 0;
 
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO) || (au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sp, NULL, NULL)) == NULL) {
         SDL_Log("ERROR som: %s", SDL_GetError());
@@ -167,17 +188,43 @@ static void device_probe(void)
         SDL_free(m);
     }
     SDL_free(ids);
-    SDL_Log("aperte cada botao, um de cada vez, e mova os analogicos (12 s)");
-    end = SDL_GetTicks() + 12000;
-    while (SDL_GetTicks() < end) {
+    SDL_Log("aperte cada botao, um de cada vez, e mova os analogicos (30 s)");
+    end = SDL_GetTicks() + 30000;
+    while (SDL_GetTicks() < end && feito != 0xffff) {
         SDL_Event e;
+        char s[32];
+        reset(0xff102040);
+        texto(40, 24, 8, 0xffffffff, "APERTE CADA BOTAO");
+        SDL_snprintf(s, sizeof(s), "FALTAM %d S", (int)((end - SDL_GetTicks()) / 1000));
+        texto(40, 80, 6, 0xffffc040, s);
+        for (i = 0; i < 16; i++) {
+            float x = 24 + (i & 3) * 150.f, y = 140 + (i >> 2) * 80.f;
+            rect(x, y, x + 142, y + 68, feito >> i & 1 ? 0xff20a040 : 0xff304878);
+            texto(x + 8, y + 24, 4, 0xffffffff, k_nome[i]);
+        }
+        t_flip();
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+            {
+                static const signed char k[SDL_GAMEPAD_BUTTON_COUNT] = {
+                    [SDL_GAMEPAD_BUTTON_SOUTH] = 2, [SDL_GAMEPAD_BUTTON_EAST] = 1, [SDL_GAMEPAD_BUTTON_WEST] = 4,
+                    [SDL_GAMEPAD_BUTTON_NORTH] = 3, [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = 5,
+                    [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = 6, [SDL_GAMEPAD_BUTTON_BACK] = 9, [SDL_GAMEPAD_BUTTON_START] = 10,
+                    [SDL_GAMEPAD_BUTTON_DPAD_UP] = 11, [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = 12,
+                    [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = 13, [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = 14 };
                 SDL_Log("  botao %s", SDL_GetGamepadStringForButton((SDL_GamepadButton)e.gbutton.button));
+                if (e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT && k[e.gbutton.button])
+                    feito |= 1 << (k[e.gbutton.button] - 1);
+            }
             else if (e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN)
                 SDL_Log("  botao bruto %d", e.jbutton.button);
             else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && SDL_abs(e.gaxis.value) > 28000)
+            {
+                static const signed char k[SDL_GAMEPAD_AXIS_COUNT] = { 14, 14, 15, 15, 6, 7 };
                 SDL_Log("  eixo %s %d", SDL_GetGamepadStringForAxis((SDL_GamepadAxis)e.gaxis.axis), e.gaxis.value);
+                if (e.gaxis.axis < SDL_GAMEPAD_AXIS_COUNT)
+                    feito |= 1 << k[e.gaxis.axis];
+            }
             else if (e.type == SDL_EVENT_KEY_DOWN)
                 SDL_Log("  tecla %s", SDL_GetScancodeName(e.key.scancode));
         }
@@ -331,13 +378,26 @@ int main(int argc, char **argv)
     swap_name = "10_apresentado";
     t_flip();
 
+    /* 11: o shader em todas as combinações: textura, cor do vértice, teste de alfa, neblina */
+    reset(0xff203040);
+    t_state(0xf, 0xffa0b0c0); t_state(0xe, fbits(0.002f));
+    for (i = 0; i < 32; i++) {
+        static const int cv[4] = { 0, 2, 4, 8 };
+        t_state(1, i & 1 ? tex[2] : 0); t_state(6, i >> 1 & 1); t_state(0x24, i & 4 ? 0x60 : 0);
+        t_state(0x15, 0);
+        if (i >> 3) { t_state(0x15, cv[i >> 3]); t_state(0x15, 1); }
+        quadz(4 + (i & 7) * 80.f, 4 + (i >> 3) * 120.f, 76 + (i & 7) * 80.f, 116 + (i >> 3) * 120.f, .5f,
+              i >> 3 == 1 ? 60000.f : 1500.f, 10, i & 2 ? 0x50ff9040 : 0xffffffff, 1, 1);
+    }
+    shot("11_combinacoes");
+
     /* velocidade: um quadro parecido com o do jogo em trocas de estado (400 lotes) e em triângulos (12 mil) */
     if (bench > 0) {
         Uint64 t0;
         reset(0xff000000);
         t_sync(0);
         t0 = SDL_GetTicksNS();
-        for (k = 0; k < bench; k++) {
+        for (k = 0; k < bench && SDL_GetTicksNS() - t0 < 10000000000u; k++) {  /* no máximo 10 s */
             t_window(2);
             t_state(4, 1); t_state(0x6a, 1); t_state(0x28, 3);
             t_clear();
@@ -346,11 +406,19 @@ int main(int argc, char **argv)
                 for (x = 0; x < 15; x++)
                     quadz((i % 20) * 32.f, (i / 20) * 24.f + x, (i % 20) * 32 + 60.f, (i / 20) * 24 + 40.f + x, .9f - i * .002f, 1, 1, 0xffffffff, 1, 1);
             }
+            if (SDL_getenv("RENDER_TEST_FULLSCREEN") != NULL) {
+                const char *et = SDL_getenv("RENDER_TEST_ETAPA");
+                char s[48];
+                t_state(4, 0); t_state(1, 0);
+                rect(20, 410, 500, 470, 0xff000000);
+                SDL_snprintf(s, sizeof(s), "VELOCIDADE %s: %d S", et ? et : "", (int)((SDL_GetTicksNS() - t0) / 1000000000));
+                texto(32, 424, 6, 0xffffffff, s);
+            }
             t_flip();
             { SDL_Event e; while (SDL_PollEvent(&e)) { } }
         }
         t_sync(0);
-        SDL_Log("velocidade: %.1f quadros/s (%d quadros)", bench * 1e9 / (double)(SDL_GetTicksNS() - t0), bench);
+        SDL_Log("velocidade: %.1f quadros/s (%d quadros)", k * 1e9 / (double)(SDL_GetTicksNS() - t0), k);
     }
     if (SDL_getenv("RENDER_TEST_DEVICE") != NULL)
         device_probe();

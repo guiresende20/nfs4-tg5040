@@ -518,10 +518,10 @@ index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..c92e141e57a755dc786499f0e8b67162
  int sdlv_save_front(const char *path);         /* the last one presented (spec A14) */
  #endif
 diff --git a/src/platform/glcore.h b/src/platform/glcore.h
-index 3653776df05bedb2ef45a8dc71857af8832607cb..284089e27c8d221c45d49b3fd208039b15785984 100644
+index 3653776df05bedb2ef45a8dc71857af8832607cb..024a09d64738898c59c321ad23b2059f87be2c2a 100644
 --- a/src/platform/glcore.h
 +++ b/src/platform/glcore.h
-@@ -86,6 +86,25 @@ typedef unsigned char GLubyte;
+@@ -86,6 +86,31 @@ typedef unsigned char GLubyte;
  #define GL_RENDERBUFFER 0x8D41
  #define GL_MAX_SAMPLES 0x8D57
  
@@ -534,7 +534,13 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..284089e27c8d221c45d49b3fd208039b
 +#define GL_BLUE 0x1905
 +#define GL_TEXTURE_SWIZZLE_R 0x8E42
 +#define GL_TEXTURE_SWIZZLE_B 0x8E44
-+#define GLCORE_CLEARDEPTH(X) X(void, glClearDepthf, (GLfloat))
++#define GL_MAP_WRITE_BIT 0x0002
++#define GL_MAP_INVALIDATE_RANGE_BIT 0x0004
++#define GL_MAP_UNSYNCHRONIZED_BIT 0x0020
++#define GLCORE_CLEARDEPTH(X) X(void, glClearDepthf, (GLfloat)) \
++    X(void *, glMapBufferRange, (GLenum, GLintptr, GLsizeiptr, GLbitfield)) \
++    X(GLboolean, glUnmapBuffer, (GLenum)) \
++    X(void, glInvalidateFramebuffer, (GLenum, GLsizei, const GLenum *))
 +#define glClearDepth(d) glClearDepthf((GLfloat)(d))
 +#define TEX_PIXELS GL_RGBA
 +#define GLSL_VERSION "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
@@ -547,7 +553,7 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..284089e27c8d221c45d49b3fd208039b
  /* X(return type, name, parameter list) */
  #define GLCORE_FUNCS(X) \
      X(void, glActiveTexture, (GLenum)) \
-@@ -102,7 +121,7 @@ typedef unsigned char GLubyte;
+@@ -102,7 +127,7 @@ typedef unsigned char GLubyte;
      X(GLenum, glCheckFramebufferStatus, (GLenum)) \
      X(void, glClear, (GLbitfield)) \
      X(void, glClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
@@ -910,7 +916,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
          ffb_update(dev);                    /* effects that ran their duration, the renewal of a long rumble */
          return 1;
 diff --git a/src/platform/sdl_video.c b/src/platform/sdl_video.c
-index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6e0637e99 100644
+index 9b973b86c326e3cca771322edb2a4145ff321b4d..8add63580b345ee261c2aab9ae28eb3a30c4d051 100644
 --- a/src/platform/sdl_video.c
 +++ b/src/platform/sdl_video.c
 @@ -140,6 +140,9 @@ static TMode g_modes[] = {
@@ -923,17 +929,81 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
  };
  #define NMODES ((int)(sizeof(g_modes) / sizeof(g_modes[0])) - 1)
  static TAbout g_about;
-@@ -261,6 +264,9 @@ static int g_aniso_ok;                  /* the extension is there */
+@@ -236,6 +239,9 @@ typedef struct TTex {
+     THd *hd;        /* its image of a pack, or NULL */
+     int rec;        /* its record in the dump, -1 when there is none */
+     int uploads;    /* contents it has had */
++#ifdef NFS4_GLES
++    int opaque;     /* every texel has alpha 255 */
++#endif
+ } TTex;
+ static TTex *g_tex;
+ static int g_ntex, g_captex;
+@@ -243,7 +249,19 @@ static unsigned int *g_conv;
+ static size_t g_convcap;
+ 
+ #define BATCH_MAX (3 * 8192)
++#ifdef NFS4_GLES
++/* each upload costs the driver some 0.1 ms, and a frame has 300 batches: they wait in g_vq, each with its state, and
++   flush() sends the vertices once and draws the batches in their order. g_batch is the batch being filled, after them */
++#define QUEUE_VERTS (4 * BATCH_MAX)
++#define QUEUE_MAX 2048
++static TVert g_vq[QUEUE_VERTS];
++static TVert *g_batch = g_vq;
++static struct { int first, count; __typeof__(st) st; } g_q[QUEUE_MAX];
++static int g_qn, g_qimage;              /* batches waiting; one of them is a tile of an image (image_begin) */
++static int g_queue = 1;                 /* QUEUE=0: an upload per batch, to compare */
++#else
+ static TVert g_batch[BATCH_MAX];
++#endif
+ static int g_bn;
+ 
+ static GLuint g_prog, g_prog_present, g_vao, g_vbo, g_sampler;
+@@ -261,6 +279,31 @@ static int g_aniso_ok;                  /* the extension is there */
  #endif
  static int g_a2c = 1;                   /* [SDL] AlphaToCoverage: cut-out textures (trees, fences) by MSAA coverage */
  static GLint u_a2c, u_mul;
 +#ifdef NFS4_GLES
 +static GLint u_bias;                    /* ES has no GL_TEXTURE_LOD_BIAS: the bias of texture() */
++typedef struct FsProg { GLuint prog; GLint scale, half, mul, bias, aref, fogdens, fogcol; float val[13]; int set; } FsProg;
++static FsProg g_fs[128], *g_fscur;      /* by FS_ bits */
++static GLuint g_smp[48];                /* by wrap, filters: a sampler that changes between draws is set up again */
++static GLuint g_prog_copy;              /* present without FXAA and gamma */
++/* the vertices go into one buffer, each batch after the last one; full, it is thrown away for a new one, so nothing the
++   card may still read is written over. Off (VBO_RING=1 turns it on): on the PowerVR GE8300 the menus fell from some 50
++   to 8 frames/s with it. The default is a new buffer per batch, as on the desktop */
++#define RING_BYTES (4u << 20)
++static int g_ring;
++/* what apply_state set last: a call that changes nothing still costs the driver's time. Everything else that touches the
++   GL goes through bind_target() or says GL_FORGET() */
++static struct { int ok; GLuint prog, tex, smp; int a2c, blend, depth; } g_gl;
++#define GL_FORGET() (g_gl.ok = 0)
++#define GL_KEEP(field, val, call) do { if (!g_gl.ok || g_gl.field != (val)) { call; g_gl.field = (val); } } while (0)
++static int g_capture;                   /* CAPTURE=1: three pictures of the first menus with a 3D car */
++static unsigned g_zverts, g_zframes;
++static int g_optim = 1;                 /* OPAQUE: skip what is opaque, drop the depth; 0 never, 1 not in the menus, 2 always */
++static unsigned g_ringpos = RING_BYTES;
++/* the depth of a frame is not kept after the flip, unless the game draws with it before it clears it */
++static int g_zclear, g_zkeep, g_zpoison;
++/* what the frames cost: a line in the log every 5 s */
++static struct { Uint64 since, last, worst, swap, read, state, send, draw; unsigned frames, reads, sends, batches, tests, verts; } g_stat;
 +#endif
  static int g_fxaa = 1;                  /* FXAA: post-process anti-aliasing when presenting */
  static GLuint g_prog_blit;
  static GLint ub_rect, ub_uv, ub_tex;
-@@ -374,7 +380,7 @@ static void lock_toggle(int enter)
+@@ -279,6 +322,11 @@ static int g_vsync = 1;
+ static int g_fmt_seen[16];
+ static int g_warned_thread;
+ 
++#ifndef NFS4_GLES
++#define GL_FORGET() ((void)0)
++#define GL_KEEP(field, val, call) do { call; } while (0)
++#endif
++
+ /* ---- utilities ---- */
+ 
+ static void lg(const char *fmt, ...)
+@@ -374,7 +422,7 @@ static void lock_toggle(int enter)
  /* ---- GL setup ---- */
  
  static const char *k_vs =
@@ -942,35 +1012,72 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      "layout(location = 0) in vec4 a_pos;\n"     /* x, y, z, rhw */
      "layout(location = 1) in vec4 a_col;\n"     /* bytes B, G, R, A */
      "layout(location = 2) in vec2 a_uv;\n"
-@@ -397,7 +403,7 @@ static const char *k_vs =
+@@ -396,8 +444,59 @@ static const char *k_vs =
+     "    v_w = w;\n"
      "}\n";
  
++#ifdef NFS4_GLES
++/* The same arithmetic as the desktop shader below, one program per combination of what it tests: a tile-based GPU gives
++   up its hidden surface removal for every program that contains a discard, and the derivatives serve the cut-outs only */
++enum { FS_TEX = 1, FS_SHADE = 2, FS_AREF = 4, FS_FOG = 8 /* x 0 none, 1 exp, 2 linear, 3 exp2 */, FS_A2C = 32, FS_HD = 64,
++       FS_COUNT = 128 };
++static const char *k_fs =
++    "in vec4 v_col;\n"
++    "in vec2 v_uv;\n"
++    "in float v_w;\n"
++    "uniform sampler2D u_tex;\n"
++    "uniform vec3 u_mul;\n"
++    "uniform float u_bias;\n"
++    "uniform float u_aref;\n"
++    "uniform float u_fogdens;\n"
++    "uniform vec3 u_fogcol;\n"
++    "out vec4 o_col;\n"
++    "void main() {\n"
++    "#if (F & 2) != 0\n"
++    "    vec4 c = v_col;\n"
++    "#else\n"
++    "    vec4 c = vec4(1.0);\n"
++    "#endif\n"
++    "#if (F & 65) == 65\n"
++    "    c *= texture(u_tex, v_uv, u_bias) * vec4(u_mul, 1.0);\n"
++    "#elif (F & 1) != 0\n"
++    "    c *= texture(u_tex, v_uv);\n"
++    "#endif\n"
++    "#if (F & 32) != 0\n"
++    "    vec2 tc = v_uv * vec2(textureSize(u_tex, 0));\n"
++    "    vec2 dx = dFdx(tc), dy = dFdy(tc);\n"
++    "    float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));\n"
++    "    float sharp = clamp((c.a - 0.5) / max(fwidth(c.a), 1e-4) + 0.5, 0.0, 1.0);\n"
++    "    c.a = mix(sharp, c.a, clamp(lod, 0.0, 1.0));\n"
++    "#endif\n"
++    "#if (F & 4) != 0\n"
++    "    if (floor(c.a * 255.0 + 0.5) <= u_aref) discard;\n"
++    "#endif\n"
++    "#if (F & 24) != 0\n"
++    "    float d = u_fogdens * v_w;\n"
++    "#if (F & 24) == 16\n"
++    "    float f = clamp(v_w / 65536.0, 0.0, 1.0);\n"
++    "#elif (F & 24) == 24\n"
++    "    float f = 1.0 - exp(-d * d);\n"
++    "#else\n"
++    "    float f = 1.0 - exp(-d);\n"
++    "#endif\n"
++    "    c.rgb = mix(c.rgb, u_fogcol, f);\n"
++    "#endif\n"
++    "    o_col = c;\n"
++    "}\n";
++#else
  static const char *k_fs =
 -    "#version 330 core\n"
 +    GLSL_VERSION
      "in vec4 v_col;\n"
      "in vec2 v_uv;\n"
      "in float v_w;\n"
-@@ -410,10 +416,17 @@ static const char *k_fs =
-     "uniform int u_fog;\n"
-     "uniform float u_fogdens;\n"
-     "uniform vec3 u_fogcol;\n"
-+#ifdef NFS4_GLES
-+    "uniform float u_bias;\n"
-+#endif
-     "out vec4 o_col;\n"
-     "void main() {\n"
-     "    vec4 c = (u_shade != 0) ? v_col : vec4(1.0);\n"
-+#ifdef NFS4_GLES
-+    "    if (u_textured != 0) c *= texture(u_tex, v_uv, u_bias) * vec4(u_mul, 1.0);\n"
-+#else
-     "    if (u_textured != 0) c *= texture(u_tex, v_uv) * vec4(u_mul, 1.0);\n"
-+#endif
-     /* the alpha becomes coverage: magnified, an edge one pixel wide; minified (mipmaps), the average as it is, so
-        that distant leaves do not vanish */
-     "    vec2 tc = v_uv * vec2(textureSize(u_tex, 0));\n"
-@@ -432,7 +445,7 @@ static const char *k_fs =
+@@ -430,9 +529,10 @@ static const char *k_fs =
+     "    }\n"
+     "    o_col = c;\n"
      "}\n";
++#endif
  
  static const char *k_vs_present =
 -    "#version 330 core\n"
@@ -978,7 +1085,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      "out vec2 v_uv;\n"
      "void main() {\n"
      "    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);\n"
-@@ -442,7 +455,7 @@ static const char *k_vs_present =
+@@ -442,7 +542,7 @@ static const char *k_vs_present =
  
  /* present: optional FXAA (the "fast" FXAA 3.11 by Timothy Lottes, on render-size texels), then the gamma */
  static const char *k_fs_present =
@@ -987,7 +1094,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      "in vec2 v_uv;\n"
      "uniform sampler2D u_tex;\n"
      "uniform float u_gamma;\n"
-@@ -477,7 +490,7 @@ static const char *k_fs_present =
+@@ -477,7 +577,7 @@ static const char *k_fs_present =
  
  /* the game's pixels (mode size) drawn scaled into a render-size FBO; alpha 0 = pixel the game did not change */
  static const char *k_vs_blit =
@@ -996,7 +1103,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      "uniform vec4 u_rect;\n"                    /* NDC x0, y0, x1, y1 */
      "uniform vec4 u_uv;\n"                      /* u0, v0, u1, v1 */
      "out vec2 v_uv;\n"
-@@ -488,7 +501,7 @@ static const char *k_vs_blit =
+@@ -488,7 +588,7 @@ static const char *k_vs_blit =
      "}\n";
  
  static const char *k_fs_blit =
@@ -1005,7 +1112,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      "in vec2 v_uv;\n"
      "uniform sampler2D u_tex;\n"
      "out vec4 o_col;\n"
-@@ -500,7 +513,7 @@ static const char *k_fs_blit =
+@@ -500,7 +600,7 @@ static const char *k_fs_blit =
  
  /* a tiled image put together at the mode's size, scaled up: bilinear with premultiplied alpha, inside its box */
  static const char *k_fs_img =
@@ -1014,17 +1121,101 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      "in vec2 v_uv;\n"                          /* game pixels */
      "uniform sampler2D u_tex;\n"
      "uniform vec4 u_box;\n"                    /* first and last pixel */
-@@ -587,6 +600,9 @@ static int gl_setup(void)
-     u_mul = glGetUniformLocation(g_prog, "u_mul");
-     u_aref = glGetUniformLocation(g_prog, "u_aref");
-     u_a2c = glGetUniformLocation(g_prog, "u_a2c");
+@@ -552,6 +652,68 @@ static GLuint link(const char *vs, const char *fs)
+     return p;
+ }
+ 
 +#ifdef NFS4_GLES
-+    u_bias = glGetUniformLocation(g_prog, "u_bias");
++static const char *k_fs_copy =
++    GLSL_VERSION
++    "in vec2 v_uv;\n"
++    "uniform sampler2D u_tex;\n"
++    "out vec4 o_col;\n"
++    "void main() { o_col = vec4(texture(u_tex, v_uv).rgb, 1.0); }\n";
++
++static FsProg *fs_prog(int key)
++{
++    FsProg *p = &g_fs[key];
++    size_t n = SDL_strlen(k_fs) + 200;
++    char *src;
++
++    if (p->prog != 0)
++        return p;
++    src = malloc(n);
++    if (src == NULL)
++        return NULL;
++    SDL_snprintf(src, n, "%s#define F %d\n%s", GLSL_VERSION, key, k_fs);
++    p->prog = link(k_vs, src);
++    free(src);
++    if (p->prog == 0)
++        return NULL;
++    p->scale = glGetUniformLocation(p->prog, "u_scale");
++    p->half = glGetUniformLocation(p->prog, "u_half");
++    p->mul = glGetUniformLocation(p->prog, "u_mul");
++    p->bias = glGetUniformLocation(p->prog, "u_bias");
++    p->aref = glGetUniformLocation(p->prog, "u_aref");
++    p->fogdens = glGetUniformLocation(p->prog, "u_fogdens");
++    p->fogcol = glGetUniformLocation(p->prog, "u_fogcol");
++    return p;                                   /* u_tex stays 0, the unit in use */
++}
++
++static void stat_frame(Uint64 swap)
++{
++    Uint64 now = SDL_GetTicksNS(), dt = now - g_stat.last;
++    double ms;
++
++    if (g_stat.last == 0 || dt > 1000000000) {  /* the first frame, or a loading screen before this one */
++        memset(&g_stat, 0, sizeof(g_stat));
++        g_stat.since = g_stat.last = now;
++        return;
++    }
++    g_stat.last = now;
++    g_stat.swap += swap;
++    g_stat.worst = SDL_max(g_stat.worst, dt);
++    g_stat.frames++;
++    if (now - g_stat.since < 5000000000u)
++        return;
++    ms = 1e-6 / g_stat.frames;
++    lg("frames: %.1f/s, %.1f ms (worst %.1f): present %.1f, readrect %.2f (%u), state %.1f, vertices %.1f, draw %.1f, rest %.1f; %u batches (%u not opaque) in %.1f uploads, "
++       "%u vertices; mode %dx%d, render %dx%d", g_stat.frames * 1e9 / (double)(now - g_stat.since),
++       (now - g_stat.since) * ms, g_stat.worst * 1e-6, g_stat.swap * ms, g_stat.read * ms, g_stat.reads,
++       g_stat.state * ms, g_stat.send * ms, g_stat.draw * ms,
++       (now - g_stat.since - g_stat.swap - g_stat.read - g_stat.state - g_stat.send - g_stat.draw) * ms, g_stat.batches / g_stat.frames,
++       g_stat.tests / g_stat.frames, (double)g_stat.sends / g_stat.frames, g_stat.verts / g_stat.frames, g_W, g_H, g_RW, g_RH);
++    memset(&g_stat, 0, sizeof(g_stat));
++    g_stat.since = g_stat.last = now;
++}
 +#endif
-     u_fog = glGetUniformLocation(g_prog, "u_fog");
-     u_fogdens = glGetUniformLocation(g_prog, "u_fogdens");
-     u_fogcol = glGetUniformLocation(g_prog, "u_fogcol");
-@@ -613,6 +629,44 @@ static int gl_setup(void)
++
+ static int gl_load(void)
+ {
+ #define X(r, n, a) \
+@@ -567,7 +729,24 @@ static int gl_setup(void)
+         return 0;
+     lg("GL: %s | %s | %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER),
+        (const char *)glGetString(GL_VENDOR));
++#ifdef NFS4_GLES
++    {
++        Uint64 t0 = SDL_GetTicksNS();
++        int i;
++
++        /* all but those of the cut-outs and the packs now: a program made in the middle of a race is a hitch */
++        for (i = 0; i < FS_A2C; i++)
++            if (fs_prog(i) == NULL)
++                return 0;
++        g_prog = g_fs[0].prog;
++        g_prog_copy = link(k_vs_present, k_fs_copy);
++        if (!g_prog_copy)
++            return 0;
++        lg("shaders: %d ms", (int)((SDL_GetTicksNS() - t0) / 1000000));
++    }
++#else
+     g_prog = link(k_vs, k_fs);
++#endif
+     g_prog_present = link(k_vs_present, k_fs_present);
+     g_prog_blit = link(k_vs_blit, k_fs_blit);
+     g_prog_img = link(k_vs_blit, k_fs_img);
+@@ -613,12 +792,51 @@ static int gl_setup(void)
      return 1;
  }
  
@@ -1069,7 +1260,14 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
  /* ---- framebuffers ---- */
  
  static void bind_target(void)
-@@ -673,10 +727,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+ {
+     int w = g_cur_win == 2 ? 2 : 1;
+ 
++    GL_FORGET();
+     glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[g_phys[w]]);
+     glViewport(0, 0, g_RW, g_RH);
+ }
+@@ -673,10 +891,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
          for (c = 0; c < w; c++) {
              unsigned v = px[(size_t)r * pitch + c];
              unsigned a = (orig == NULL || orig[(size_t)r * pitch + c] != v) ? 0xff000000u : 0;
@@ -1085,7 +1283,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[i]);
      glViewport(0, 0, g_RW, g_RH);
      glDisable(GL_SCISSOR_TEST);
-@@ -704,6 +762,10 @@ static void render_size(int w, int h)
+@@ -704,6 +926,10 @@ static void render_size(int w, int h)
      if (g_render_cfg_w > 0 && g_render_cfg_h > 0) {
          g_RW = g_render_cfg_w;
          g_RH = g_render_cfg_h;
@@ -1096,16 +1294,22 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      } else if (g_scale_cfg > 0) {
          g_RW = w * g_scale_cfg;
          g_RH = h * g_scale_cfg;
-@@ -732,7 +794,7 @@ static void render_size(int w, int h)
+@@ -731,8 +957,9 @@ static void render_size(int w, int h)
+ 
  static void color_tex(GLuint t, int w, int h, GLint filt)
  {
++    GL_FORGET();
      glBindTexture(GL_TEXTURE_2D, t);
 -    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
 +    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE, NULL);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-@@ -926,13 +988,17 @@ static void hd_upload(THd *d, const TpImage *img)
+@@ -923,16 +1150,21 @@ static void hd_upload(THd *d, const TpImage *img)
+ 
+     glGenTextures(1, &d->id);
+     glActiveTexture(GL_TEXTURE0);
++    GL_FORGET();
      glBindTexture(GL_TEXTURE_2D, d->id);
      for (i = 0; i < img->nlevels; i++) {
          if (img->fmt == TP_BGRA)
@@ -1124,7 +1328,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      d->bytes = img->bytes;
      d->state = HD_READY;
      g_hdbytes += d->bytes;
-@@ -1037,7 +1103,9 @@ static void hd_keys(void)
+@@ -1037,7 +1269,9 @@ static void hd_keys(void)
      g_hdbytes = 0;
      g_hdfull = 0;
      hd_open();
@@ -1134,20 +1338,388 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      for (i = 0; i < g_ntex; i++) {
          g_tex[i].hd = NULL;
          if (g_hdpacks && g_tex[i].uploads != 0)
-@@ -1080,8 +1148,12 @@ static void apply_state(void)
-     if (g_aniso_ok)
-         glSamplerParameteri(g_sampler, GL_MAX_ANISO_TEX, mip ? g_aniso : 1);
-     glSamplerParameteri(g_sampler, GL_TEXTURE_MAG_FILTER, blocks ? GL_NEAREST : filt);
+@@ -1045,6 +1279,23 @@ static void hd_keys(void)
+     }
+ }
+ 
 +#ifdef NFS4_GLES
-+    glUniform1f(u_bias, hd != NULL ? hd->e->lodbias : 0.0f);
++/* the game leaves the alpha test and the blending on for everything. Where every alpha is 255 neither changes a pixel,
++   but both keep a tile-based GPU from skipping what is hidden */
++static int batch_opaque(const TTex *t)
++{
++    int i;
++
++    if (t != NULL && !t->opaque)
++        return 0;
++    if (st.shade != 0)
++        for (i = 0; i < g_bn; i++)
++            if ((g_batch[i].color >> 24) != 0xff)
++                return 0;
++    return 1;
++}
++#endif
++
+ static void apply_state(void)
+ {
+     TTex *t = tex_get(st.tex);
+@@ -1054,8 +1305,53 @@ static void apply_state(void)
+     int mip = st.filter && g_aniso > 0;
+     int blocks = hd != NULL && hd->e->filter == TP_FILTER_BLOCKS;
+     int a2c = batch_cutout(t, hd);
++#ifdef NFS4_GLES
++    int opaque = g_optim + (g_W > 640) >= 2 && !a2c && hd == NULL && batch_opaque(t);
++    int test = st.alpharef != 0 && !(opaque && st.alpharef < 255);
++    int blend = st.transp != 0 && !a2c && !(opaque && (st.blend & 3) == 0) ? 1 + (st.blend & 3) : 0;
++    int depth = st.depth ? 1 + (st.zfunc << 1 | (st.zwrite != 0)) : 0;
++
++    if (!g_gl.ok)
++        bind_target();
 +#else
++    const int opaque = 0;
+ 
+     bind_target();
++#endif
++#ifdef NFS4_GLES
++    {
++        int fog = !st.fogon || st.fogcurve == 0 ? 0 : st.fogcurve == 2 ? 2 : st.fogcurve == 8 ? 3 : 1;
++        FsProg *p = fs_prog((t != NULL ? FS_TEX : 0) | (st.shade != 0 ? FS_SHADE : 0) | (test ? FS_AREF : 0)
++                            | fog * FS_FOG | (a2c ? FS_A2C : 0) | (hd != NULL ? FS_HD : 0));
++        float v[13] = { 2.0f / g_W, 2.0f / g_H, 0.5f * g_W / g_RW, 0.5f * g_H / g_RH, 1.0f, 1.0f, 1.0f, 0.0f,
++                        (float)st.alpharef, st.fogdens, ((st.fogcol >> 16) & 0xff) / 255.0f,
++                        ((st.fogcol >> 8) & 0xff) / 255.0f, (st.fogcol & 0xff) / 255.0f };
++
++        if (p == NULL)
++            p = &g_fs[0];
++        if (hd != NULL) {
++            memcpy(v + 4, hd->e->color, 3 * sizeof(float));
++            v[7] = hd->e->lodbias;
++        }
++        GL_KEEP(prog, p->prog, glUseProgram(p->prog));
++        if (!p->set || memcmp(p->val, v, sizeof(v)) != 0) {
++            glUniform2f(p->scale, v[0], v[1]);
++            glUniform2f(p->half, v[2], v[3]);
++            glUniform3f(p->mul, v[4], v[5], v[6]);
++            glUniform1f(p->bias, v[7]);
++            glUniform1f(p->aref, v[8]);
++            glUniform1f(p->fogdens, v[9]);
++            glUniform3f(p->fogcol, v[10], v[11], v[12]);
++            memcpy(p->val, v, sizeof(v));
++            p->set = 1;
++        }
++        g_fscur = p;
++        u_half = p->half;
++        g_stat.batches++;
++        g_stat.tests += !opaque;
++        g_stat.verts += g_bn;
++    }
++#else
+     glUseProgram(g_prog);
+     glUniform2f(u_scale, 2.0f / g_W, 2.0f / g_H);
+     glUniform2f(u_half, 0.5f * g_W / g_RW, 0.5f * g_H / g_RH);
+@@ -1071,8 +1367,38 @@ static void apply_state(void)
+     glUniform3f(u_fogcol, ((st.fogcol >> 16) & 0xff) / 255.0f, ((st.fogcol >> 8) & 0xff) / 255.0f,
+                 (st.fogcol & 0xff) / 255.0f);
+     glUniform1i(u_tex, 0);
++#endif
++#ifdef NFS4_GLES
++    if (!g_gl.ok) {
++        glActiveTexture(GL_TEXTURE0);
++        glBindVertexArray(g_vao);
++        glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
++    }
++    {
++        GLuint id = hd ? hd->id : a2c ? t->cut_id : t ? t->id : 0;
++
++        GL_KEEP(tex, id, glBindTexture(GL_TEXTURE_2D, id));
++    }
++#else
+     glActiveTexture(GL_TEXTURE0);
+     glBindTexture(GL_TEXTURE_2D, hd ? hd->id : a2c ? t->cut_id : t ? t->id : 0);
++#endif
++#ifdef NFS4_GLES
++    {
++        GLuint *sm = &g_smp[(st.clamp == 1 ? 1 : st.clamp == 2 ? 2 : 0) * 8 + (st.filter ? 4 : 0) + (mip ? 2 : 0) + blocks];
++
++        if (*sm == 0) {
++            glGenSamplers(1, sm);
++            glSamplerParameteri(*sm, GL_TEXTURE_WRAP_S, wrap);
++            glSamplerParameteri(*sm, GL_TEXTURE_WRAP_T, wrap);
++            glSamplerParameteri(*sm, GL_TEXTURE_MIN_FILTER, mip ? GL_LINEAR_MIPMAP_LINEAR : filt);
++            if (g_aniso_ok)
++                glSamplerParameteri(*sm, GL_MAX_ANISO_TEX, mip ? g_aniso : 1);
++            glSamplerParameteri(*sm, GL_TEXTURE_MAG_FILTER, blocks ? GL_NEAREST : filt);
++        }
++        GL_KEEP(smp, *sm, glBindSampler(0, *sm));
++    }
++#else
+     glBindSampler(0, g_sampler);
+     glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_S, wrap);
+     glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_T, wrap);
+@@ -1083,11 +1409,18 @@ static void apply_state(void)
      if (g_hdpacks)
          glSamplerParameterf(g_sampler, GL_TEXTURE_LOD_BIAS, hd != NULL ? hd->e->lodbias : 0.0f);
-+#endif
      glUniform1i(u_a2c, a2c);
++#endif
++#ifdef NFS4_GLES
++    if (g_gl.ok && g_gl.a2c == a2c) { } else
++#endif
      if (a2c)
          glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
-@@ -1213,6 +1285,26 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
+     else
+         glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+-    if (st.transp != 0 && !a2c) {
++#ifdef NFS4_GLES
++    if (g_gl.ok && g_gl.blend == blend) { } else
++#endif
++    if (st.transp != 0 && !a2c && !(opaque && (st.blend & 3) == 0)) {
+         static const GLenum src[4] = { GL_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_DST_COLOR };
+         static const GLenum dst[4] = { GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO };
+         glEnable(GL_BLEND);
+@@ -1095,6 +1428,9 @@ static void apply_state(void)
+     } else {
+         glDisable(GL_BLEND);
+     }
++#ifdef NFS4_GLES
++    if (g_gl.ok && g_gl.depth == depth) { } else
++#endif
+     if (st.depth) {
+         glEnable(GL_DEPTH_TEST);
+         glDepthFunc(k_zfunc(st.zfunc));
+@@ -1103,6 +1439,12 @@ static void apply_state(void)
+         glDisable(GL_DEPTH_TEST);
+         glDepthMask(GL_FALSE);
+     }
++#ifdef NFS4_GLES
++    g_gl.a2c = a2c;
++    g_gl.blend = blend;
++    g_gl.depth = depth;
++    g_gl.ok = 1;
++#endif
+ }
+ 
+ /* The game turns the filter off (state 7) only to draw an image of more than 10 tiles, each its own texture: scaled up,
+@@ -1112,9 +1454,13 @@ static void image_begin(void)
+ {
+     int i;
+ 
++    GL_FORGET();
+     glDisable(GL_BLEND);
+     glBindFramebuffer(GL_FRAMEBUFFER, g_sfbo);
+     glViewport(0, 0, g_W, g_H);
++#ifdef NFS4_GLES
++    g_fscur->set = 0;
++#endif
+     glUniform2f(u_half, 0.0f, 0.0f);    /* one texel per pixel: sample at the texel centers, not at their edges */
+     if (!g_img) {
+         glDisable(GL_SCISSOR_TEST);
+@@ -1187,22 +1533,205 @@ static void dump_batch(void)
+     tp_dump_drawn(t->rec, area, st.clamp, st.blend, st.depth != 0, rep);
+ }
+ 
++#ifdef NFS4_GLES
++/* one batch to the card: 1 = by the ring, 0 = no mapping */
++static int ring_draw(const TVert *v, int count)
++{
++    unsigned n = (unsigned)count * sizeof(TVert);
++    void *p;
++
++    if (g_ringpos + n > RING_BYTES) {
++        glBufferData(GL_ARRAY_BUFFER, RING_BYTES, NULL, GL_STREAM_DRAW);
++        g_ringpos = 0;
++    }
++    p = glMapBufferRange(GL_ARRAY_BUFFER, g_ringpos, n, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT
++                                                        | GL_MAP_UNSYNCHRONIZED_BIT);
++    if (p == NULL)
++        return 0;
++    memcpy(p, v, n);
++    if (!glUnmapBuffer(GL_ARRAY_BUFFER))
++        return 0;
++    glDrawArrays(GL_TRIANGLES, (GLint)(g_ringpos / sizeof(TVert)), count);
++    g_ringpos += n;
++    return 1;
++}
++
++/* the log tells what a small batch costs in each of the two ways, on this card */
++static void ring_measure(void)
++{
++    static const TVert v[36];           /* no area: only the way there */
++    Uint64 t[4];
++    int i, k;
++
++    bind_target();
++    glUseProgram(g_fs[0].prog);
++    glBindVertexArray(g_vao);
++    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
++    glFinish();
++    t[0] = SDL_GetTicksNS();
++    for (i = 0; i < 64; i++) {
++        glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STREAM_DRAW);
++        glDrawArrays(GL_TRIANGLES, 0, 36);
++    }
++    glFinish();
++    t[1] = SDL_GetTicksNS();
++    for (i = 0; i < 64 && ring_draw(v, 36); i++) { }
++    glFinish();
++    t[2] = SDL_GetTicksNS();
++    g_ringpos = RING_BYTES;
++    glBufferData(GL_ARRAY_BUFFER, 64 * sizeof(v), g_vq, GL_STREAM_DRAW);        /* nothing in it yet: zeros */
++    for (k = 0; k < 64; k++)
++        glDrawArrays(GL_TRIANGLES, k * 36, 36);
++    glFinish();
++    t[3] = SDL_GetTicksNS();
++    lg("vertices: %.1f us a batch with a buffer each, %.1f us in the ring (%d), %.1f us in one upload; in use: %s",
++       (t[1] - t[0]) / 64e3, (t[2] - t[1]) / 64e3, i, (t[3] - t[2]) / 64e3,
++       g_ring ? "ring" : g_queue ? "one upload" : "buffers");
++}
++#endif
++
++#define IS_IMAGE() (g_smooth && st.filter == 0 && !st.depth && st.blend == 0 && (g_RW != g_W || g_RH != g_H))
++
++#ifdef NFS4_GLES
++/* first: where the batch is in the vertices already sent, -1 = not sent */
++static void draw_batch(int first)
++#else
+ static void flush(void)
++#endif
+ {
++#ifdef NFS4_GLES
++    Uint64 t0, t1, t2;
++#endif
++
+     if (g_bn == 0)
+         return;
+     if (tp_dump_on())
+         dump_batch();
++#ifdef NFS4_GLES
++    if (st.depth && !g_zclear && !g_zkeep && g_flips != 0) {
++        g_zkeep = 1;
++        lg("depth used before a clear (flip %u): kept between the frames from now on", g_flips);
++    }
++    if (st.depth)
++        g_zverts += g_bn;
++    t0 = SDL_GetTicksNS();
++#endif
+     apply_state();
+-    if (g_smooth && st.filter == 0 && !st.depth && st.blend == 0 && (g_RW != g_W || g_RH != g_H))
++    if (IS_IMAGE())
+         image_begin();
++#ifndef NFS4_GLES                      /* ES: apply_state */
+     glBindVertexArray(g_vao);
+     glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
++#endif
++#ifdef NFS4_GLES
++    t1 = SDL_GetTicksNS();
++    g_stat.state += t1 - t0;
++    if (first >= 0) {
++        glDrawArrays(GL_TRIANGLES, first, g_bn);
++        g_stat.draw += SDL_GetTicksNS() - t1;
++        g_bn = 0;
++        return;
++    }
++    g_stat.sends++;
++    if (g_ring) {
++        if (ring_draw(g_batch, g_bn)) {
++            g_stat.send += SDL_GetTicksNS() - t1;
++            g_bn = 0;
++            return;
++        }
++        g_ring = 0;
++        lg("vertex ring: no mapping, a buffer per batch");
++    }
++#endif
+     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)g_bn * sizeof(TVert), g_batch, GL_STREAM_DRAW);
++#ifdef NFS4_GLES
++    t2 = SDL_GetTicksNS();
++    g_stat.send += t2 - t1;
++#endif
+     glDrawArrays(GL_TRIANGLES, 0, g_bn);
++#ifdef NFS4_GLES
++    g_stat.draw += SDL_GetTicksNS() - t2;
++#endif
+     g_bn = 0;
+ }
+ 
++#ifdef NFS4_GLES
++static void flush(void);
++
++static void flush(void);
++
++/* the state changes: the batch is complete, but need not be drawn yet */
++static void cut(void)
++{
++    __typeof__(st) k = st;
++    int i = g_qn;
++
++    if (g_bn == 0)
++        return;
++    if (!g_queue || g_ring || tp_dump_on()) {
++        flush();
++        return;
++    }
++    g_qimage |= IS_IMAGE();
++    k.cull = k.stride = 0;              /* what draw_batch() does not look at must not keep two batches apart */
++    k.bg = 0;
++    k.linewidth = k.gamma = 0;
++    if (!k.fogon) {
++        k.fogdens = 0;
++        k.fogcol = 0;
++        k.fogcurve = 0;
++    }
++    if (!k.depth)
++        k.zfunc = k.zwrite = 0;
++    if (i > 0 && g_msaa <= 1 && memcmp(&g_q[i - 1].st, &k, sizeof(k)) == 0) {
++        g_q[i - 1].count += g_bn;       /* the state changed and came back with nothing drawn between */
++    } else {
++        g_q[i].first = (int)(g_batch - g_vq);
++        g_q[i].count = g_bn;
++        g_q[i].st = k;
++        g_qn++;
++    }
++    g_batch += g_bn;
++    g_bn = 0;
++    if (g_qn == QUEUE_MAX)
++        flush();
++}
++
++/* everything drawn so far goes to the card: before what reads or changes the picture, a texture or the window */
++static void flush(void)
++{
++    __typeof__(st) now = st;
++    int i, n = g_qn;
++    Uint64 t0;
++
++    if (n == 0) {                       /* one batch, or none */
++        draw_batch(-1);
++        return;
++    }
++    g_qn = 0;
++    if (g_bn > 0) {
++        g_q[n].first = (int)(g_batch - g_vq);
++        g_q[n].count = g_bn;
++        g_q[n++].st = st;
++        g_batch += g_bn;
++    }
++    t0 = SDL_GetTicksNS();
++    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
++    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((char *)g_batch - (char *)g_vq), g_vq, GL_STREAM_DRAW);
++    g_stat.send += SDL_GetTicksNS() - t0;
++    g_stat.sends++;
++    for (i = 0; i < n; i++) {
++        st = g_q[i].st;
++        g_batch = g_vq + g_q[i].first;
++        g_bn = g_q[i].count;
++        draw_batch(g_q[i].first);
++    }
++    st = now;
++    g_batch = g_vq;
++    g_qimage = 0;
++}
++#endif
++
+ static int culled(const TVert *a, const TVert *b, const TVert *c)
+ {
+     float cross;
+@@ -1213,13 +1742,42 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
      return st.cull == 1 ? cross < 0.0f : cross >= 0.0f;
  }
  
@@ -1173,8 +1745,12 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
 +
  static void put_tri(const TVert *a, const TVert *b, const TVert *c)
  {
++#ifdef NFS4_GLES
++    if (g_batch + g_bn + 3 > g_vq + QUEUE_VERTS)
++#else
      if (g_bn + 3 > BATCH_MAX)
-@@ -1220,6 +1312,11 @@ static void put_tri(const TVert *a, const TVert *b, const TVert *c)
++#endif
+         flush();
      g_batch[g_bn++] = *a;
      g_batch[g_bn++] = *b;
      g_batch[g_bn++] = *c;
@@ -1186,7 +1762,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
  }
  
  static void tri(const TVert *a, const TVert *b, const TVert *c)
-@@ -1285,10 +1382,11 @@ static int save_buffer(int phys, const char *path)
+@@ -1285,10 +1843,11 @@ static int save_buffer(int phys, const char *path)
          return 0;
      resolve(phys);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(phys));
@@ -1200,7 +1776,46 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      if (s != NULL) {
          ok = SDL_SavePNG(s, path);
          if (!ok)
-@@ -1441,6 +1539,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
+@@ -1341,6 +1900,9 @@ int sdlv_save_front(const char *path)
+ static void present(void)
+ {
+     int cw, ch, vw, vh;
++#ifdef NFS4_GLES
++    Uint64 t0 = SDL_GetTicksNS();
++#endif
+ 
+     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+     client_size(&cw, &ch);
+@@ -1366,17 +1928,28 @@ static void present(void)
+     glClearColor(0, 0, 0, 1);
+     glClear(GL_COLOR_BUFFER_BIT);
+     glViewport((cw - vw) / 2, (ch - vh) / 2, vw, vh);
++#ifdef NFS4_GLES
++    if (!g_fxaa && (st.gamma == 1.0f || st.gamma <= 0.05f)) {
++        glUseProgram(g_prog_copy);      /* a picture as it is: no pow() per pixel */
++    } else {
++#endif
+     glUseProgram(g_prog_present);
+     glUniform1i(up_tex, 0);
+     glUniform1f(up_gamma, st.gamma > 0.05f ? st.gamma : 1.0f);
+     glUniform1i(up_fxaa, g_fxaa);
+     glUniform2f(up_rcp, 1.0f / g_RW, 1.0f / g_RH);
++#ifdef NFS4_GLES
++    }
++#endif
+     glActiveTexture(GL_TEXTURE0);
+     glBindSampler(0, 0);
+     glBindTexture(GL_TEXTURE_2D, g_col[g_phys[1]]);
+     glBindVertexArray(g_vao);
+     glDrawArrays(GL_TRIANGLES, 0, 3);
+     SDL_GL_SwapWindow(g_win);
++#ifdef NFS4_GLES
++    stat_frame(SDL_GetTicksNS() - t0);
++#endif
+     if (!g_hosted)                  /* nobody reads them; in the SDL build the exe does */
+         SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+     bind_target();
+@@ -1441,6 +2014,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
      return 0;
  }
  
@@ -1223,7 +1838,26 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
  /* ---- exports ---- */
  
  static void setup_about(void)
-@@ -1556,12 +1670,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1504,6 +2093,18 @@ EXPORT int __stdcall THRASH_init(void)
+         g_log = SDL_IOFromFile(buf, "w");
+     if (cfg("VSYNC", buf, sizeof(buf)) != NULL)
+         g_vsync = atoi(buf);
++#ifdef NFS4_GLES
++    if (cfg("VBO_RING", buf, sizeof(buf)) != NULL)
++        g_ring = atoi(buf);
++    if (cfg("QUEUE", buf, sizeof(buf)) != NULL)
++        g_queue = atoi(buf);
++    if (cfg("CAPTURE", buf, sizeof(buf)) != NULL)
++        g_capture = atoi(buf);
++    if (cfg("OPAQUE", buf, sizeof(buf)) != NULL)
++        g_optim = atoi(buf);
++    if (cfg("Z_POISON", buf, sizeof(buf)) != NULL)
++        g_zpoison = atoi(buf);
++#endif
+     if (cfg("DUMP", buf, sizeof(buf)) != NULL) {
+         scopy(g_dump_dir, buf, sizeof(g_dump_dir));
+         SDL_CreateDirectory(g_dump_dir);
+@@ -1556,12 +2157,14 @@ EXPORT int __stdcall THRASH_init(void)
      fail("builtin: not in the x87 build of x86-64 (use the null driver, or the build with SSE)");
      return 0;
  #endif
@@ -1238,9 +1872,21 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      g_ctx = SDL_GL_CreateContext(g_win);
      if (g_ctx == NULL) {
          fail("SDL_GL_CreateContext: %s", SDL_GetError());
-@@ -1625,13 +1741,16 @@ static GLuint tex_new(int w, int h)
+@@ -1596,6 +2199,9 @@ EXPORT int __stdcall THRASH_init(void)
+     g_ready = 1;
+     if (!fb_create(640, 480))
+         return 0;
++#ifdef NFS4_GLES
++    ring_measure();
++#endif
+     lg("init ok (SDL %d.%d.%d, vsync %d)", SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_MICRO_VERSION, g_vsync);
+     return 1;
+ }
+@@ -1624,14 +2230,18 @@ static GLuint tex_new(int w, int h)
+     int lv = 0;
  
      glGenTextures(1, &id);
++    GL_FORGET();
      glBindTexture(GL_TEXTURE_2D, id);
 -    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
 +    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE, NULL);
@@ -1257,9 +1903,21 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      return id;
  }
  
-@@ -1674,12 +1793,12 @@ static void tex_upload(GLuint id, int w, int h)
+@@ -1659,6 +2269,9 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
+     t->h = h;
+     t->fmt = fmt;
+     t->cutout = 0;
++#ifdef NFS4_GLES
++    t->opaque = 0;
++#endif
+     t->cut_id = 0;
+     t->hash = 0;
+     t->hd = NULL;
+@@ -1673,13 +2286,14 @@ static void tex_upload(GLuint id, int w, int h)
+ {
      int lv = 0;
  
++    GL_FORGET();
      glBindTexture(GL_TEXTURE_2D, id);
 -    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, g_conv);
 +    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, TEX_PIXELS, GL_UNSIGNED_BYTE, g_conv);
@@ -1272,9 +1930,109 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      }
  }
  
-@@ -1964,6 +2083,13 @@ EXPORT int __stdcall THRASH_clearwindow(void)
+@@ -1787,7 +2401,16 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
+         return 0;
+     }
+     flush();
++#ifdef NFS4_GLES
++    {
++        int kind = tp_alpha_kind(g_conv, t->w, t->h);
++
++        t->cutout = kind == TP_CUTOUT;
++        t->opaque = kind == TP_OPAQUE;
++    }
++#else
+     t->cutout = tp_alpha_kind(g_conv, t->w, t->h) == TP_CUTOUT;
++#endif
+     if (tp_dump_on() || g_hdpacks)
+         tex_identify(t);
+     tex_upload(t->id, t->w, t->h);
+@@ -1808,6 +2431,7 @@ EXPORT int __stdcall THRASH_treset(void)
+     if (!on_gl_thread())
+         return 1;
+     flush();
++    GL_FORGET();
+     tp_dump_write();
+     for (i = 0; i < g_ntex; i++)
+         if (g_tex[i].id)
+@@ -1824,7 +2448,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+ {
+     float f;
+ 
++#ifdef NFS4_GLES
++#define CHANGE(field, val) do { if (st.field != (val)) { cut(); st.field = (val); } } while (0)
++#define CHANGE_IN(use, field, val) do { if (st.field != (val)) { if (use) cut(); st.field = (val); } } while (0)
++#else
+ #define CHANGE(field, val) do { if (st.field != (val)) { flush(); st.field = (val); } } while (0)
++#define CHANGE_IN(use, field, val) CHANGE(field, val)
++#endif
+     switch (state) {
+     case 1:
+         if (!g_ready) { st.tex = v; return 1; }
+@@ -1853,6 +2483,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+         if (v < 0 || v > 2)
+             return 0;
+         CHANGE(filter, v);
++#ifdef NFS4_GLES
++        if (v != 0 && (g_img || g_qimage))
++            flush();                    /* the tiles, and what was drawn over them: image_end() needs their box */
++#endif
+         if (v != 0)
+             image_end();
+         return 1;
+@@ -1873,10 +2507,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+             f = 1.0f / v;
+         else
+             memcpy(&f, &v, 4);
+-        CHANGE(fogdens, f);
++        CHANGE_IN(st.fogon, fogdens, f);
+         return 1;
+     case 0xf:
+-        CHANGE(fogcol, (unsigned)v);
++        CHANGE_IN(st.fogon, fogcol, (unsigned)v);
+         return 1;
+     case 0x10:
+         st.linewidth = (float)v;
+@@ -1891,7 +2525,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+         if (v == 0 || v == 1)
+             CHANGE(fogon, v);
+         else if (v == 2 || v == 4 || v == 8)
+-            CHANGE(fogcurve, v);
++            CHANGE_IN(st.fogon, fogcurve, v);
+         else
+             return 0;
+         return 1;
+@@ -1914,7 +2548,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+     case 0x28:
+         if (v < 0 || v > 7)
+             return 0;
+-        CHANGE(zfunc, v);
++        CHANGE_IN(st.depth, zfunc, v);
+         return 1;
+     case 0x2e: case 0x65:
+         memcpy(&f, &v, 4);
+@@ -1928,10 +2562,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+         CHANGE(blend, v);
+         return 1;
+     case 0x39: case 0x6a:
+-        CHANGE(zwrite, v != 0);
++        CHANGE_IN(st.depth, zwrite, v != 0);
+         return 1;
+     }
+ #undef CHANGE
++#undef CHANGE_IN
+     return 0;   /* as the hardware drivers: 0x25 (no poll timer), software-only states, unknown */
+ }
+ 
+@@ -1963,13 +2598,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
+     flush();
      bind_target();
      if (g_clip[2] > g_clip[0] && g_clip[3] > g_clip[1]) {
++#ifdef NFS4_GLES
++        if (g_clip[0] <= 0 && g_clip[1] <= 0 && g_clip[2] >= g_W && g_clip[3] >= g_H)
++            glDisable(GL_SCISSOR_TEST);     /* the whole picture: the tiles need not be read back from memory first */
++        else
++#endif
          glEnable(GL_SCISSOR_TEST);
 +#ifdef NFS4_GLES
 +        if (g_clip[0] > 0 || g_clip[2] < g_W) {     /* part of the 2D, as the mirror: where flat_x puts it */
@@ -1286,7 +2044,53 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
          glScissor(rx(g_clip[0]), ry(g_clip[1]), rx(g_clip[2]) - rx(g_clip[0]), ry(g_clip[3]) - ry(g_clip[1]));
          glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
          glClearColor(((st.bg >> 16) & 0xff) / 255.0f, ((st.bg >> 8) & 0xff) / 255.0f, (st.bg & 0xff) / 255.0f, 1.0f);
-@@ -2026,7 +2152,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
+         glClearDepth(1.0);
+         glDepthMask(GL_TRUE);
+         glClear(GL_COLOR_BUFFER_BIT | (st.depth ? GL_DEPTH_BUFFER_BIT : 0));
++#ifdef NFS4_GLES
++        if (st.depth)
++            g_zclear = 1;
++#endif
+         glDisable(GL_SCISSOR_TEST);
+     }
+     return 1;
+@@ -1991,6 +2642,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
+     if (!on_gl_thread())
+         return 1;
+     flush();
++#ifdef NFS4_GLES
++    if (g_capture && g_W <= 640 && g_zverts != 0 && g_zframes < 400) {
++        static const unsigned at[3] = { 30, 150, 400 };
++        char name[32];
++        int i;
++
++        g_zframes++;
++        for (i = 0; i < 3; i++)
++            if (g_zframes == at[i]) {
++                snprintf(name, sizeof(name), "captura_menu_%d.png", i + 1);
++                lg("3D in a menu: %u vertices with depth in this frame; %s: %d", g_zverts, name, save_buffer(g_phys[2], name));
++                bind_target();
++            }
++    }
++    g_zverts = 0;
++    if (!g_zkeep && g_optim + (g_W > 640) >= 2) {
++        static const GLenum depth = GL_DEPTH_ATTACHMENT;
++
++        bind_target();
++        if (g_zpoison) {                        /* a test: what a frame would get if it did depend on it */
++            glDisable(GL_SCISSOR_TEST);
++            glDepthMask(GL_TRUE);
++            glClearDepth(g_flips & 1 ? 0.0 : 0.5);
++            glClear(GL_DEPTH_BUFFER_BIT);
++        }
++        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &depth);
++    }
++    g_zclear = 0;
++#endif
+     t = g_phys[1];
+     g_phys[1] = g_phys[2];
+     g_phys[2] = t;
+@@ -2026,7 +2706,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
      flush();
      lock_toggle(1);
      read_game(g_phys[w], 0, 0, g_W, g_H);
@@ -1295,12 +2099,25 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6
      memcpy(g_lockorig[w], g_lockbuf[w], (size_t)g_W * g_H * 2);
      bind_target();
      g_locked = w;
-@@ -2070,7 +2196,7 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+@@ -2064,13 +2744,20 @@ static int rect_ok(int x, int y, int w, int h)
+ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+ {
+     int win = g_cur_win == 2 ? 2 : 1;
++#ifdef NFS4_GLES
++    Uint64 t0 = SDL_GetTicksNS();
++#endif
+ 
+     if (!on_gl_thread() || buf == NULL || !rect_ok(x, y, w, h))
+         return 0;
      flush();
      lock_toggle(1);
      read_game(g_phys[win], x, y, w, h);
 -    glReadPixels(x, y, w, h, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, buf);
 +    read_565(x, y, w, h, buf);
++#ifdef NFS4_GLES
++    g_stat.read += SDL_GetTicksNS() - t0;
++    g_stat.reads++;
++#endif
      bind_target();
      lock_toggle(0);
      {

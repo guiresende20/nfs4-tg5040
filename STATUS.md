@@ -1,12 +1,14 @@
 # STATUS.md
 
-Atualizado em 2026-12-25 (Claude Code). Upstream fixado em `80c74da`; patch `d5509b280db57f6a...` (SHA-256).
+Atualizado em 2026-12-25 (Claude Code). Upstream fixado em `80c74da`; patch `4960c45f113c96c3...` (SHA-256).
 
 ## Resumo
 
 O jogo compila para o TG5040 (ARM64, glibc 2.31, OpenGL ES 3.0, SDL 3.4.20 com backend PowerVR), há um pacote pronto em
 `build/port/nfs4hs.zip`, e **com os dados reais a variante headless do portátil se comporta como a do Windows** (21 de
-21 roteiros idênticos, no QEMU). **Nada foi testado no aparelho.** O jogo original (`nfs4.exe`) ainda não foi executado.
+21 roteiros idênticos, no QEMU). **O jogo já rodou no aparelho** (primeira versão, perfil `fidelidade`,
+cerca de 38 quadros/s numa corrida).
+A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de vértices); a 3ª, sem ele, corre em 853x480 entre 36 e 57 quadros/s. O jogo original (`nfs4.exe`) ainda não foi executado.
 
 ## Em andamento
 
@@ -20,30 +22,40 @@ O jogo compila para o TG5040 (ARM64, glibc 2.31, OpenGL ES 3.0, SDL 3.4.20 com b
 | Toolchains em `ext/`, conferidos com o SHA-256 publicado | `tools/setup.sh`; exceto o SDK da TrimUI, não conferido com hash publicado |
 | Exe Windows idêntico com e sem o patch | SHA-1 `1cb0cef8f6e5131a1bfca1840f3fe3ec77513c58`; a base é `80c74da` mais as aspas no `-I` do RC, sem as quais não compila num caminho com espaços |
 | Linux x86-64 (OpenGL 3.3) compila com o patch | verificações do upstream ok |
-| Driver PowerVR exporta as 66 funções pedidas | `tools/driver_audit.sh`; `docs/gles.md` |
-| OpenGL 3.3 = OpenGL ES 3.0 no Mesa | 50 de 50 imagens com diferença 0 (5 configurações, incluindo 1280x720), sem arquivos do jogo |
+| Driver PowerVR exporta as 69 funções pedidas | `tools/driver_audit.sh`; `docs/gles.md` |
+| OpenGL 3.3 = OpenGL ES 3.0 no Mesa | 55 de 55 imagens com diferença 0 (5 configurações, 11 cenas; a 11 cobre todas as combinações do shader), sem arquivos do jogo |
 | Renderer ARM64 com o SDL3 do portátil, no QEMU | 10 de 10; diferença máxima de 2/255 (versões distintas do Mesa) |
 | Testes unitários do upstream | 8 de 8 em Linux x86-64 e 8 de 8 em ARM64 (QEMU) |
 | Backend `tg5040` registrado no SDL3 do pacote | no QEMU ele responde "cannot open /dev/fb0" |
-| Lançadores e diagnóstico | `launcher_test.sh`: 12 de 12, com PortMaster falso e os utilitários do BusyBox |
+| Lançadores e diagnóstico | `launcher_test.sh`: 17 de 17, com PortMaster falso e os utilitários do BusyBox |
 | Lógica portátil = desktop, dados reais (refeito com controles e widescreen no código) | canais M, C, R, A, F idênticos em 21 de 21 roteiros, no QEMU (`tools/device/headless_qemu.sh`) |
 | O desktop é determinístico com os nossos dados | `tools/net_local.sh conferir`: 21 de 21 |
 | ARM64 headless com relógio real | 1000 ticks de corrida em cerca de 17 s no QEMU, sem desenhar |
 | Executável do pacote com os dados crus do CD | no QEMU, abre, passa pelos vídeos e carrega as texturas do menu; uma corrida de 40 ticks termina com código 0 (194 s, OpenGL por software emulado) |
-| Imagem com dados reais, OpenGL 3.3 = ES 3.0 | 69 de 69 quadros com diferença 0 (`race_quick`, `race_snow`), Mesa x86-64; refeito depois dos controles e do widescreen |
+| Imagem com dados reais, OpenGL 3.3 = ES 3.0 | 67 de 69 quadros com diferença 0; nos outros 2, um pixel difere em 1/255 desde as variantes do shader (`race_quick`, `race_snow`), Mesa x86-64, com `SDL3THRASH_OPAQUE=2` (otimizações também no modo 640x480) e a profundidade envenenada entre os quadros (`SDL3THRASH_Z_POISON=1`) |
 | Controles nos menus e na corrida | com um controle virtual (`NFS4SDL_PADTEST`), GLES em Linux x86-64: menu, corrida em 16:9, pausa, Quit to Main Menu e de novo o menu, num só processo; em outros: acelerar, virar, câmera, resultados de uma corrida terminada e sair pelo menu com código 0 |
 | Mapeamento | na tela Controllers: trocar um botão, Done, sair, reabrir: a troca continua. As 19 ações têm botão no padrão |
 | Widescreen não muda o jogo | mesma corrida com e sem 16:9: `cars` do `--summary` idêntico em 2 corridas (8 e 9 carros); mostradores redondos, texto dentro dos quadros, tela dividida em 4:3, retrovisor igual ao do 4:3 |
+| **No aparelho, 1ª versão** (2026-12-25, spruce 4.7.0, registros lidos do cartão) | jogo abre, corre e sai com código 0; som ALSA; vídeo PowerVR (`OpenGL ES 3.2 build 1.19@6345021`); 565 exato; controle `045e:028e`, L2/R2 como eixos. Corrida (modo 1024x768, desenhada em 640x480): 860 quadros em 22,6 s, 38/s. `render_test`: 10,3 quadros/s em 640x480, 4,7 em 960x720, 3,6 em 1280x720 |
+| **No aparelho, 2ª versão** | widescreen em tela inteira (relato do usuário), cerca de 15 quadros/s na corrida (relato). O registro só tem menus: 8 quadros/s com 243 lotes, 120 ms fora do `present`, contra uns 50 na 1ª versão. Causa: `glMapBufferRange` por lote, confirmada na 3ª versão. Compilar os 32 shaders leva 595 ms |
+| **No aparelho, 3ª versão** (perfil `widescreen`, 853x480) | menus a 54-59 quadros/s; corrida entre 36 e 57. Por lote: 108 us com um buffer cada, 422 us no ring. O limite é o driver na CPU: `vertices` 6 a 10 ms e `draw` 4 a 7 ms por quadro; `present` só 2 ms, a GPU não segura. A 4ª versão ataca isso (fila de lotes, abaixo). Nenhuma `captura_menu`: o jogo não desenhou 3D com profundidade nos menus dessa sessão |
+| Fila de lotes (4ª versão): um envio de vértices por quadro, em vez de uns 270; mesma ordem de desenho | 276 de 276 quadros reais idênticos com e sem ela (`SDL3THRASH_QUEUE=0` desliga), em 6 roteiros, no PC. **Ganho no aparelho ainda não medido**: ver `vertices:` e `frames:` em `nfs4_sdl.log` |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
 ## Ressalvas conhecidas
 
+- **Aberto: o carro não aparece no menu de seleção, no aparelho** (relato do usuário). Não reproduzido no PC: aparece com 35 e 8
+  quadros/s, com a profundidade envenenada, com o ring buffer e com os saves do cartão; `car_screens` e `garage` batem no QEMU.
+  O lançador liga `SDL3THRASH_CAPTURE=1`: `gamedata/captura_menu_1..3.png` e a linha `3D in a menu` no registro dizem se o jogo
+  mandou desenhar o carro (no PC, uns 5000 vértices com profundidade). Os menus não usam mais o descarte da profundidade nem o
+  atalho dos lotes opacos.
 - Nos roteiros do controle virtual, os primeiros toques só pulam os vídeos de abertura.
 - Controles: a posição física de A/B/X/Y, o tipo de L2/R2 e a zona morta só se confirmam no aparelho, com o diagnóstico.
-- O perfil `widescreen` desenha 3 vezes os pixels do `fidelidade` e 1,33 vez os do `nitido`: medir antes de recomendá-lo.
+- O `render_test` empilha umas 47 camadas por quadro e mede só o preenchimento; a corrida tem umas 4. Não use a velocidade dele
+  como a do jogo: o jogo escreve uma linha `frames:` a cada 5 s em `nfs4_sdl.log` (quadros/s, `present`, `readrect`, `state`, `vertices`, `draw`, resto) e, ao abrir, uma linha `vertices:` com o custo por lote dos dois modos.
+- O jogo liga o teste de alfa e a mistura em **todos** os lotes. O renderer GLES os dispensa quando textura e vértices são
+  opacos (cerca de 28% dos lotes, 60% da área). Se `rest` passar de 16 ms no aparelho, o limite é a CPU, não o shader.
 
-- O backend PowerVR (`tg5040_video.c`) nunca abriu uma tela: no QEMU não há framebuffer. O handkit, de onde ele vem, foi testado no
-  TrimUI Brick Pro (mesmo chip); Smart Pro e spruce constam lá só como "esperado".
 - `sdl_file` no Windows falha **com e sem o patch**, e o número varia por rodada (40 a 44 de 5065). A maioria é de busca
   com curingas, e o padrão aponta para nomes curtos 8.3 do NTFS (hipótese não confirmada).
 - O handkit compila o SDL sem udev; o nosso tem udev, e os lançadores o desligam para o controle
@@ -89,7 +101,7 @@ executado a partir do CD.
 - **O controle vira teclado só fora da corrida** (`pad_tick`, em `sdl_plat.c`): os menus originais só leem teclado e mouse.
   Na corrida o jogo lê o controle direto. O gptokeyb roda sem `-c`: assim só fecha o jogo e não manda teclas.
 - **L2 e R2 são os botões 10 e 11**, não o eixo Z do DirectInput; `gatilhos = eixo` em `controles.txt` volta ao original.
-- **Widescreen só na corrida e opcional** (perfil `widescreen`): modo 1280x720 no fim da lista do driver, com os 15 graus a mais
+- **Widescreen só na corrida e opcional** (perfil `widescreen`): modo 1280x720 no fim da lista do driver, desenhado em 853x480 (`widescreen_nitido`: 1280x720), com os 15 graus a mais
   de visão do widescreen original. O 2D é desenhado na faixa 4:3 central (`sdlv_flat`). Menus e tela dividida ficam em 4:3.
 
 - **OpenGL ES 3.0 direto, sem gl4es:** o renderer cabe em ES 3.0 com poucas mudanças.

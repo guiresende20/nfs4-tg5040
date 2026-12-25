@@ -7,7 +7,7 @@ bash tools/device/elfcheck.sh $T/nfs4_sdl $T/libSDL3.so.0 $T/render_test
 for f in port/*.sh; do bash -n "$f"; done
 rm -rf $S; mkdir -p $S/nfs4hs/libs.aarch64 $S/nfs4hs/licenses $S/nfs4hs/gamedata
 cp port/*.sh $S/
-cp port/nfs4hs/{port.json,LEIAME.md,perfil.txt,controles.txt} $S/nfs4hs/; cp port/nfs4hs/gamedata/COPIE_O_JOGO_AQUI.txt $S/nfs4hs/gamedata/
+cp port/nfs4hs/{port.json,LEIAME.md,perfil.txt,controles.txt,cover.png,capa_diagnostico.png} $S/nfs4hs/; cp port/nfs4hs/gamedata/COPIE_O_JOGO_AQUI.txt $S/nfs4hs/gamedata/
 cp $T/nfs4_sdl $T/render_test $S/nfs4hs/; cp $T/libSDL3.so.0 $S/nfs4hs/libs.aarch64/
 cp upstream/LICENSE $S/nfs4hs/licenses/nfs4-LICENSE.txt; cp upstream/NOTICE $S/nfs4hs/licenses/nfs4-NOTICE.txt
 cp platform/sdl3-tg5040/LICENSE.handkit $S/nfs4hs/licenses/handkit-LICENSE.txt
@@ -16,7 +16,7 @@ python3 -I - "$S" "$O/nfs4hs.zip" <<'PY'
 import json, os, sys, zipfile
 s, z = sys.argv[1:]
 json.load(open(s + '/nfs4hs/port.json', encoding='utf-8'))
-ok = {'.sh', '.json', '.md', '.txt', '.0', ''}
+ok = {'.sh', '.json', '.md', '.txt', '.png', '.0', ''}
 with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as out:
     for d, ds, fs in os.walk(s):
         ds.sort()
