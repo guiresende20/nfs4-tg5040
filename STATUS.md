@@ -1,6 +1,6 @@
 # STATUS.md
 
-Atualizado em 2026-12-25 (Claude Code). Upstream fixado em `80c74da`; patch `f25dd80b24ae35e0...` (SHA-256).
+Atualizado em 2026-12-25 (Claude Code). Upstream fixado em `80c74da`; patch `d5509b280db57f6a...` (SHA-256).
 
 ## Resumo
 
@@ -25,15 +25,22 @@ O jogo compila para o TG5040 (ARM64, glibc 2.31, OpenGL ES 3.0, SDL 3.4.20 com b
 | Renderer ARM64 com o SDL3 do portátil, no QEMU | 10 de 10; diferença máxima de 2/255 (versões distintas do Mesa) |
 | Testes unitários do upstream | 8 de 8 em Linux x86-64 e 8 de 8 em ARM64 (QEMU) |
 | Backend `tg5040` registrado no SDL3 do pacote | no QEMU ele responde "cannot open /dev/fb0" |
-| Lançadores e diagnóstico | `launcher_test.sh`: 8 de 8, com PortMaster falso e os utilitários do BusyBox |
-| Lógica portátil = desktop, dados reais | canais M, C, R, A, F idênticos em 21 de 21 roteiros, no QEMU (`tools/device/headless_qemu.sh`) |
+| Lançadores e diagnóstico | `launcher_test.sh`: 12 de 12, com PortMaster falso e os utilitários do BusyBox |
+| Lógica portátil = desktop, dados reais (refeito com controles e widescreen no código) | canais M, C, R, A, F idênticos em 21 de 21 roteiros, no QEMU (`tools/device/headless_qemu.sh`) |
 | O desktop é determinístico com os nossos dados | `tools/net_local.sh conferir`: 21 de 21 |
 | ARM64 headless com relógio real | 1000 ticks de corrida em cerca de 17 s no QEMU, sem desenhar |
 | Executável do pacote com os dados crus do CD | no QEMU, abre, passa pelos vídeos e carrega as texturas do menu; uma corrida de 40 ticks termina com código 0 (194 s, OpenGL por software emulado) |
-| Imagem com dados reais, OpenGL 3.3 = ES 3.0 | 69 de 69 quadros com diferença 0 (`race_quick`, `race_snow`), Mesa x86-64 |
+| Imagem com dados reais, OpenGL 3.3 = ES 3.0 | 69 de 69 quadros com diferença 0 (`race_quick`, `race_snow`), Mesa x86-64; refeito depois dos controles e do widescreen |
+| Controles nos menus e na corrida | com um controle virtual (`NFS4SDL_PADTEST`), GLES em Linux x86-64: menu, corrida em 16:9, pausa, Quit to Main Menu e de novo o menu, num só processo; em outros: acelerar, virar, câmera, resultados de uma corrida terminada e sair pelo menu com código 0 |
+| Mapeamento | na tela Controllers: trocar um botão, Done, sair, reabrir: a troca continua. As 19 ações têm botão no padrão |
+| Widescreen não muda o jogo | mesma corrida com e sem 16:9: `cars` do `--summary` idêntico em 2 corridas (8 e 9 carros); mostradores redondos, texto dentro dos quadros, tela dividida em 4:3, retrovisor igual ao do 4:3 |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
 ## Ressalvas conhecidas
+
+- Nos roteiros do controle virtual, os primeiros toques só pulam os vídeos de abertura.
+- Controles: a posição física de A/B/X/Y, o tipo de L2/R2 e a zona morta só se confirmam no aparelho, com o diagnóstico.
+- O perfil `widescreen` desenha 3 vezes os pixels do `fidelidade` e 1,33 vez os do `nitido`: medir antes de recomendá-lo.
 
 - O backend PowerVR (`tg5040_video.c`) nunca abriu uma tela: no QEMU não há framebuffer. O handkit, de onde ele vem, foi testado no
   TrimUI Brick Pro (mesmo chip); Smart Pro e spruce constam lá só como "esperado".
@@ -70,9 +77,6 @@ executado a partir do CD.
 
 ## Próximos passos
 
-Pedidos do usuário, a implementar: suporte aos controles do TrimUI; opção de mapeamento dos controles; widescreen e
-resolução otimizada para a tela de 1280x720.
-
 1. **Usuário:** levar `build/port/nfs4hs.zip` ao portátil, rodar **NFS4 Diagnostico** e trazer `nfs4hs/diagnostico/`.
 2. **Usuário:** copiar o conteúdo de `jogo/nfs4hs` (530 MB) para `nfs4hs/gamedata/`, abrir **NFS4 High Stakes** e trazer
    `nfs4hs/log.txt` e `gamedata/nfs4_sdl.log`. Medir os quadros no perfil `fidelidade`.
@@ -81,6 +85,12 @@ resolução otimizada para a tela de 1280x720.
 5. Otimizar só o que a medida apontar (`docs/gles.md`, Riscos).
 
 ## Decisões
+
+- **O controle vira teclado só fora da corrida** (`pad_tick`, em `sdl_plat.c`): os menus originais só leem teclado e mouse.
+  Na corrida o jogo lê o controle direto. O gptokeyb roda sem `-c`: assim só fecha o jogo e não manda teclas.
+- **L2 e R2 são os botões 10 e 11**, não o eixo Z do DirectInput; `gatilhos = eixo` em `controles.txt` volta ao original.
+- **Widescreen só na corrida e opcional** (perfil `widescreen`): modo 1280x720 no fim da lista do driver, com os 15 graus a mais
+  de visão do widescreen original. O 2D é desenhado na faixa 4:3 central (`sdlv_flat`). Menus e tela dividida ficam em 4:3.
 
 - **OpenGL ES 3.0 direto, sem gl4es:** o renderer cabe em ES 3.0 com poucas mudanças.
 - **SDL3 próprio no pacote:** o jogo usa `SDL_SavePNG` e pede SDL 3.4; o backend do handkit era para 3.2.10.

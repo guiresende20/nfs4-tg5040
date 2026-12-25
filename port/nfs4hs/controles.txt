@@ -1,0 +1,10 @@
+# Controles do NFS4 no TrimUI Smart Pro (vale na próxima vez que o jogo abrir)
+# As ações da corrida se trocam dentro do jogo: Options > Controllers.
+# Botões possíveis: a b x y l r select start
+
+confirmar = a
+voltar = b
+pausa = start
+
+# botoes: L2 e R2 são dois botões; eixo: um eixo só, como o DirectInput
+gatilhos = botoes

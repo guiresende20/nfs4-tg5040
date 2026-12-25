@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 43149e57bec1a4a375b63087ff357cb0a4981397..b51bc767d1c9b2995be59e5017939c20f7be2893 100644
+index 43149e57bec1a4a375b63087ff357cb0a4981397..a0ed41c8c9e209a80fa73b3097c46b0bee7629c3 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -19,6 +19,7 @@ if(WIN32)
@@ -10,17 +10,18 @@ index 43149e57bec1a4a375b63087ff357cb0a4981397..b51bc767d1c9b2995be59e5017939c20
  option(NFS4_UNIT_TESTS "the unit tests (tests/unit/unit_tests.cmake) instead of the game (spec R08c T09)" OFF)
  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
      message(FATAL_ERROR "64 bits only since spec R09c (the i686 build: the tag i686-final)")
-@@ -173,6 +174,9 @@ add_library(nfs4_plat OBJECT src/platform/sdl_plat.c src/platform/sdl_snd.c src/
+@@ -173,6 +174,10 @@ add_library(nfs4_plat OBJECT src/platform/sdl_plat.c src/platform/sdl_snd.c src/
              src/platform/sdl_posix.c src/platform/sdl_net.c src/platform/sdl_video.c
              src/platform/sdl_texpack.c)
  target_link_libraries(nfs4_plat PRIVATE nfs4_sdl3)
 +if(NFS4_GLES)
 +    target_compile_definitions(nfs4_plat PRIVATE NFS4_GLES)
++    target_compile_definitions(nfs4_game PRIVATE NFS4_GLES)    # the pad in the menus and the 16:9 race
 +endif()
  # the sockets: no tail jump from a wrapper to wsock32, which would put its caller (seg311...) as the caller of the
  # import in the import audit (tools/build.sh gives Open Watcom -oc for the same reason)
  set_source_files_properties(src/platform/sdl_net.c PROPERTIES COMPILE_OPTIONS -fno-optimize-sibling-calls)
-@@ -185,7 +189,7 @@ endif()
+@@ -185,7 +190,7 @@ endif()
  # source (the fault log is nfs4_fault.log for that reason; nfs4_sdl.log is the name of a log, whatever the exe is called).
  if(WIN32)
      # the resources of nfs4.exe (D27); nfs4.rc names nfs4.ico by its own folder
@@ -29,7 +30,7 @@ index 43149e57bec1a4a375b63087ff357cb0a4981397..b51bc767d1c9b2995be59e5017939c20
      add_executable(nfs4_sdl WIN32
          $<TARGET_OBJECTS:nfs4_core> $<TARGET_OBJECTS:nfs4_plat> $<TARGET_OBJECTS:nfs4_game> ${NFS4_SHIM_OBJ}
          src/res/nfs4.rc)
-@@ -204,6 +208,7 @@ else()
+@@ -204,6 +209,7 @@ else()
      add_executable(nfs4_sdl
          $<TARGET_OBJECTS:nfs4_core> $<TARGET_OBJECTS:nfs4_plat> $<TARGET_OBJECTS:nfs4_game> ${NFS4_SHIM_OBJ})
      target_link_options(nfs4_sdl PRIVATE -s ${NFS4_IMAGEBASE} "LINKER:-Map=${CMAKE_BINARY_DIR}/linked.map")
@@ -38,16 +39,480 @@ index 43149e57bec1a4a375b63087ff357cb0a4981397..b51bc767d1c9b2995be59e5017939c20
 +    target_link_libraries(nfs4_sdl PRIVATE nfs4_sdl3 m pthread dl)
  endif()
  set_target_properties(nfs4_sdl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+diff --git a/src/game/core/seg129_main.c b/src/game/core/seg129_main.c
+index fda54f05024b06f2929663fcdf0a4ccebca248e2..cba32769e6b17d1551ce28e257fbee7c0f59127a 100644
+--- a/src/game/core/seg129_main.c
++++ b/src/game/core/seg129_main.c
+@@ -5,6 +5,9 @@
+ #include "nfs4.h"
+ #include "quickrace.h"
+ #include "sdl_plat.h"
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++#endif
+ #include <string.h>
+ #include "plat_ini.h"
+ /* spec R06 (D2): the two SEH guards of seg042 could return from their except block with EBX/ESI/EDI as the exception
+@@ -126,6 +129,10 @@ int main_load_game_resources(void)
+ 
+     render_setstate(0xd, 1);
+     DAT_005bef98 = gfxopt_get_current_mode_id();
++#ifdef NFS4_GLES
++    if (g_conntype != 1 && sdlp_widescreen())
++        DAT_005bef98 = screen_find_wide_mode(DAT_005bef98);
++#endif
+     screen_set_video_mode(DAT_005bef98);
+     screen_setup_view_rects();
+     screen_get_clip_rect(&x, &y, &w, &h);
+diff --git a/src/game/frontend/seg068_ctrlcfg.c b/src/game/frontend/seg068_ctrlcfg.c
+index 5cdedcc8ef91e1eb0fa7d6d19a9f9b64c24ed223..bcd0e3db0c15e308de3c9349fd3b8a1b280fe7cc 100644
+--- a/src/game/frontend/seg068_ctrlcfg.c
++++ b/src/game/frontend/seg068_ctrlcfg.c
+@@ -8,6 +8,9 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <strings.h>
++#ifdef NFS4_GLES
++#include "sdl_plat.h"
++#endif
+ 
+ #define DEV_TYPE(i)         (*(unsigned int *)((&g_dev_base) + (i) * 0x88))
+ #define DEV_NAME(i)         ((char *)((&g_dev_base) + (i) * 0x88 + 4))
+@@ -49,6 +52,9 @@ int ctrlcfg_poll_input_event(void)
+     unsigned int st[40];          /* 0xa0-byte joystick state: +0x30 buttons[32], +0x50 axes[8], +0x70 pressed, +0x74 hats[4] */
+     int dev, i;
+ 
++#ifdef NFS4_GLES
++    sdlp_pad_capture();
++#endif
+     for (dev = 0; ; dev++) {
+         unsigned int *p;
+         if (dev >= g_joy_ndev || (char)result != 0)
+@@ -194,6 +200,14 @@ int ctrlcfg_draw_binding(int a, unsigned int binding, int x, int y, int selected
+         x += g_col_x1;
+         n = (int)((binding & 0xfffffff) >> 8) + 0x41;
+         sprintf((char *)text, &DAT_00594726, text_get(0x260), n);
++#ifdef NFS4_GLES
++        if (DEV_TYPE(binding >> 0x1c) == 4 && n - 0x41 < 12) {
++            /* the names printed on the handheld, not the letters of the order of the buttons */
++            static const char *const k_names[12] = {"B", "A", "Y", "X", "L", "R", "Select", "Start", "L3", "R3", "L2", "R2"};
++
++            sprintf((char *)text, "%s %s", text_get(0x260), k_names[n - 0x41]);
++        }
++#endif
+         fe_draw_text_aligned(text, x, y, 0, 0, color);
+         return a;
+     case 3:
+diff --git a/src/game/frontend/seg170_font.c b/src/game/frontend/seg170_font.c
+index 4eef2965325fc761b823da6b9cef396b7835ca0f..1b038cb173920737a602a48893de0de8bb302da5 100644
+--- a/src/game/frontend/seg170_font.c
++++ b/src/game/frontend/seg170_font.c
+@@ -5,6 +5,14 @@
+ #define FONT_OBJ (*(void **)&g_font_object)
+ #include <stdio.h>
+ 
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++/* 16:9: the scales of the texts come from the width of the screen; the height keeps the 4:3 proportion */
++#define FONT_H(size)    (sdlv_wide() ? (size) * 3 / 4 : (size))
++#else
++#define FONT_H(size)    (size)
++#endif
++
+ 
+ /* queued text entry (12 bytes): colour, glyph size, sfont layout handle */
+ typedef struct FontQueued {
+@@ -101,7 +109,7 @@ float font_draw_text(char *text, int x, int y)
+         return 0;
+     }
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8d2));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8d2));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8d2)));
+     sfont_measure_text(FONT_OBJ, text, &mx, &my, &mw, &mh);
+     if (g_font_no_draw == 0) {
+         sfont_set_param(FONT_OBJ, 0xc, g_font_color | 0xff000000);
+@@ -142,7 +150,7 @@ void font_flush_queued_text(void)
+     for (i = 0; i < g_font_queued_count; i++) {
+         sfont_set_param(FONT_OBJ, 0xc, g_font_queue[i].color | 0xff000000);
+         sfont_set_param(FONT_OBJ, 2, g_font_queue[i].size);
+-        sfont_set_param(FONT_OBJ, 3, g_font_queue[i].size);
++        sfont_set_param(FONT_OBJ, 3, FONT_H(g_font_queue[i].size));
+         sfont_draw_queued_text((int *)DPTR(void *, g_font_queue[i].handle));
+         sfont_free_queued_text(DPTR(void *, g_font_queue[i].handle));
+         DPTR(void *, g_font_queue[i].handle) = 0;
+@@ -189,7 +197,7 @@ float font_measure_text_width_a(char *text)
+ 
+     g_heap_default_flags = 0x10;
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8da));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8da));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8da)));
+     sfont_measure_text(FONT_OBJ, text, &mx, &my, &mw, &mh);
+     render_invalidate_state_cache();
+     g_heap_default_flags = saved;
+@@ -204,7 +212,7 @@ float font_measure_text_width_b(char *text)
+ 
+     g_heap_default_flags = 0x10;
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8de));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8de));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8de)));
+     sfont_measure_text(FONT_OBJ, text, &mx, &my, &mw, &mh);
+     render_invalidate_state_cache();
+     g_heap_default_flags = saved;
+@@ -220,7 +228,7 @@ float font_measure_text_width_c(char *text)
+ 
+     g_heap_default_flags = 0x10;
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8e2));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8e2));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8e2)));
+     sfont_measure_text(FONT_OBJ, text, &mx, &my, &mw, &mh);
+     render_invalidate_state_cache();
+     g_heap_default_flags = saved;
+@@ -239,7 +247,7 @@ int font_measure_char_width_a(char ch)
+     g_heap_default_flags = 0x10;
+     *(char *)&buf = ch;
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8e6));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8e6));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8e6)));
+     sfont_measure_text(FONT_OBJ, (char *)&buf, &mx, &my, &mw, &mh);
+     render_invalidate_state_cache();
+     g_heap_default_flags = saved;
+@@ -256,7 +264,7 @@ int font_measure_char_width_b(char ch)
+     g_heap_default_flags = 0x10;
+     *(char *)&buf = ch;
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8ea));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8ea));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8ea)));
+     sfont_measure_text(FONT_OBJ, (char *)&buf, &mx, &my, &mw, &mh);
+     render_invalidate_state_cache();
+     g_heap_default_flags = saved;
+@@ -273,7 +281,7 @@ int font_measure_char_width_c(char ch)
+     g_heap_default_flags = 0x10;
+     *(char *)&buf = ch;
+     sfont_set_param(FONT_OBJ, 2, cc_fistp(g_font_scale * DAT_0059f8ee));
+-    sfont_set_param(FONT_OBJ, 3, cc_fistp(g_font_scale * DAT_0059f8ee));
++    sfont_set_param(FONT_OBJ, 3, FONT_H(cc_fistp(g_font_scale * DAT_0059f8ee)));
+     sfont_measure_text(FONT_OBJ, (char *)&buf, &mx, &my, &mw, &mh);
+     render_invalidate_state_cache();
+     g_heap_default_flags = saved;
+diff --git a/src/game/hud/seg110_hud_draw.c b/src/game/hud/seg110_hud_draw.c
+index aec9894f6c876492638d30da2d6ec569fd086b37..a3599c5ae286c0f193f4dcbdea1a49c51d5dd29a 100644
+--- a/src/game/hud/seg110_hud_draw.c
++++ b/src/game/hud/seg110_hud_draw.c
+@@ -1,6 +1,9 @@
+ /* seg110: in-race HUD drawing (hud_*): panels, speedometer, tachometer, banners, damage panel,
+    standings/roster, track map, pursuit bar, menu buttons. */
+ #include "nfs4.h"
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++#endif
+ #include <stdio.h>
+ #include <math.h>
+ #include <string.h>
+@@ -1760,6 +1763,9 @@ void hud_draw_target_marker(int *view, int slot, int clip_w)
+     lw = *(unsigned int *)&inv;
+     render_setstate(1, 0);
+     screen_set_clip_from_rect(&DAT_00853a10);
++#ifdef NFS4_GLES
++    sdlv_flat(0);                       /* 16:9: these mark a car in the view of the race */
++#endif
+ 
+     /* six bracket quads in the fixed size */
+     tm_xy(lx - fw, ly - fh, lx - fw * DAT_00599b4b, ly - fh, lx - DAT_00599b4b * fw, ly - fw,
+@@ -1798,6 +1804,9 @@ void hud_draw_target_marker(int *view, int slot, int clip_w)
+         tm_xy(lx - f2, ly + f2, lx - f6, ly + f2, lx - f6, ly - f2, lx - f2, ly - f2);
+         tm_draw();
+     }
++#ifdef NFS4_GLES
++    sdlv_flat(1);
++#endif
+     screen_set_clip_from_rect(&g_screen_rect);
+ }
+ 
+diff --git a/src/game/input/seg057_ctrlin.c b/src/game/input/seg057_ctrlin.c
+index bb4fbfbb4b46b0774291a1d5dd291fee546331be..11d4a1ca327f7899000f4a5bcfc247ee423819bc 100644
+--- a/src/game/input/seg057_ctrlin.c
++++ b/src/game/input/seg057_ctrlin.c
+@@ -1,5 +1,8 @@
+ /* seg057: controller input (ctrlin_*): joystick polling, device list, binding queries. */
+ #include "nfs4.h"
++#ifdef NFS4_GLES
++#include "sdl_plat.h"
++#endif
+ 
+ /* per-device state: 16 devices x 0x84 bytes at 0x682b84 */
+ typedef int (*binding_fn)(unsigned int);
+@@ -21,13 +24,20 @@ void ctrlin_poll_joysticks(void)
+     int dev, i;
+ 
+     g_nav_bits = 0;
++#ifdef NFS4_GLES
++    sdlp_pad_race(g_nav_enable_a != 0 || g_net >= 2);
++#endif
+     for (p = (&g_dev_list); (dev = *p) > -1; p++) {
+         st = dinput_poll_joystick(dev, (unsigned int *)((&g_joy_state) + dev * 0x84));
+         if (st == NULL) {
+             memclear((&g_joy_state) + *p * 0x84, 0x84);
+             for (i = 0; i < 8; i++)
+                 *(int *)((&g_joy_state) + 0x50 + *p * 0x84 + i * 4) = 0x7f;
++#ifdef NFS4_GLES
++        } else if (0) {                 /* the platform gives the pad as keys in the menus: here any button was Enter */
++#else
+         } else if ((g_nav_enable_a != 0 || g_net >= 2) && g_nav_bits == 0) {
++#endif
+             if (input_get_key_state(0xf) == 0) {
+                 if ((int)st[0] < 0x7f)
+                     g_nav_bits |= 4;
+diff --git a/src/game/input/seg113_ctrlpreset.c b/src/game/input/seg113_ctrlpreset.c
+index be2cba7d41bdde6e0e754e8bc06c1908a3af6ac1..41ef2cedc4f1acc2859a1e643a20d4e9035e02b5 100644
+--- a/src/game/input/seg113_ctrlpreset.c
++++ b/src/game/input/seg113_ctrlpreset.c
+@@ -147,6 +147,41 @@ void *ctrlpreset_get_settings(int two_player)
+     return (&g_settings_1p);
+ }
+ 
++#ifdef NFS4_GLES
++/* the pad of the handheld: everything of the race without a keyboard. L2 and R2 are the buttons 10 and 11 (sdl_plat.c) */
++static void ctrlpreset_apply_handheld(int two_player, int player)
++{
++    unsigned int s[19];
++    unsigned int pl = (unsigned int)player << 28;
++
++    ctrlpreset_get_settings_copy(two_player, s, player != 0);
++    s[0] = pl + 0x80ff01;               /* steer: left stick */
++    s[1] = pl + 0x7f0001;
++    s[2] = pl + 0xb02;                  /* accelerate: R2 */
++    s[3] = pl + 0xa02;                  /* brake: L2 */
++    if ((DEV_FLAGS2(player) & 0xc) != 0xc) {    /* PadTriggers=0: both on the Z axis */
++        s[2] = pl + 0x27f0001;
++        s[3] = pl + 0x280ff01;
++    }
++    s[4] = pl + 0x2;                    /* handbrake: the lower button */
++    s[5] = pl + 0x502;                  /* shift up: R */
++    s[6] = pl + 0x402;                  /* shift down: L */
++    s[7] = pl + 0x302;                  /* camera: the upper button */
++    s[8] = pl + 0x202;                  /* horn, siren: the left button */
++    s[9] = pl + 0x102;                  /* look behind: the right button */
++    s[10] = pl + 0x602;                 /* reset: Select */
++    s[11] = pl + 0x503;                 /* spike strip: d-pad down */
++    s[12] = pl + 0x103;                 /* lights: d-pad up */
++    s[13] = pl + 0x703;                 /* look left and right: d-pad */
++    s[14] = pl + 0x303;
++    s[15] = pl + 0x380ff01;             /* the police: right stick; next cop: right */
++    s[16] = pl + 0x47f0001;             /* wingman: up */
++    s[17] = pl + 0x37f0001;             /* change the police car: left */
++    s[18] = pl + 0x480ff01;             /* roadblock: down */
++    ctrlpreset_store_settings(two_player, s, player != 0);
++}
++#endif
++
+ /* for each player: no device -> keyboard defaults; else named preset, else generic by device type */
+ /* 0x4e0360 */
+ void ctrlpreset_apply_defaults_for_devices(int two_player)
+@@ -159,6 +194,10 @@ void ctrlpreset_apply_defaults_for_devices(int two_player)
+             ctrlpreset_load_default_keyboard(two_player, i == 0 ? 2 : 1);
+             if (two_player == 1)
+                 return;
++#ifdef NFS4_GLES
++        } else if (DEV_TYPE(i) == 4) {
++            ctrlpreset_apply_handheld(two_player, i);
++#endif
+         } else if (ctrlpreset_apply_named_device(two_player, i) == 0) {
+             unsigned int type = DEV_TYPE(i);
+             if (type < 2)
+diff --git a/src/game/render/seg140_rframe.c b/src/game/render/seg140_rframe.c
+index 09607bcc44afd418ad268e0c671447c886723e7a..ad6bc5e98377ea263f00ac9127c159b68cef4894 100644
+--- a/src/game/render/seg140_rframe.c
++++ b/src/game/render/seg140_rframe.c
+@@ -1,5 +1,11 @@
+ /* seg140: render frame (rframe_*): per-frame render node arena, polygon list globals, view layers, frame loop. */
+ #include "nfs4.h"
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++#define FLAT(on)    sdlv_flat(on)           /* 16:9: 0 the view of the race, 1 the 2D over it */
++#else
++#define FLAT(on)    ((void)0)
++#endif
+ 
+ 
+ #define RECT_MAIN       ((void *)&g_screen_rect)
+@@ -272,7 +278,9 @@ void rframe_draw_view_layers(int view)
+         }
+         screen_set_clip_from_rect(RECT_MAIN);
+         render_set_states_default_a();
++        FLAT(1);
+         hud_draw_view(v);
++        FLAT(0);
+         render_init_states();
+         rframe_set_clip_view_b(v);
+     } else if (view == 1) {
+@@ -428,9 +436,11 @@ void rframe_draw_frame(int flag)
+         rframe_render_view(0, 1);
+     } else {
+         rframe_present_frame(mm_hud_flag2);
++        FLAT(0);
+         screen_set_clip_from_rect(RECT_MAIN);
+         screen_draw_border_quads();
+         rframe_render_view(0, 0);
++        FLAT(1);
+         if (rframe_second_view_enabled())
+             rframe_render_view(1, 0);
+     }
+diff --git a/src/game/render/seg150_screen.c b/src/game/render/seg150_screen.c
+index 911243a9c7e70e96ad06dbced933fd6f35d03030..0059f23fa227da4f235c8ce579d29e7fa3fa21ce 100644
+--- a/src/game/render/seg150_screen.c
++++ b/src/game/render/seg150_screen.c
+@@ -1,6 +1,13 @@
+ /* seg150: screen / view-rect module (screen_*): border quads, video mode table, view rects, clip rects. */
+ #include "nfs4.h"
+ #include <string.h>
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++#define WIDE16      (sdlv_wide())               /* a 16:9 mode: the view fills it, no bars */
++#else
++#define WIDE16      0
++#endif
++#define WIDE_ON     (g_fov_wide != 0 || WIDE16)
+ 
+ /* screen bounds (0x8539f0: x, y, w, h) and current clip rect (0x853a00: x, y, w, h) */
+ /* view rect pairs: int[8] = rect (x,y,w,h) + clip rect (x,y,w,h); the last one is the screen */
+@@ -91,9 +98,15 @@ void screen_update_letterbox(void)
+ {
+     int x, y, w, h, t, off;
+ 
+-    if (g_frame_tick <= 0x80 && g_fov_wide != 0 && g_conntype != 1) {
++    if (g_frame_tick <= 0x80 && WIDE_ON && g_conntype != 1) {
+         screen_rect_get(VR_MAIN, &x, &y, &w, &h);
+         t = (w * 8) / 16;
++#ifdef NFS4_GLES
++        if (WIDE16) {
++            t = (w * 9) / 16;
++            h = g_bh;
++        }
++#endif
+         t = (t * g_frame_tick) / 128;
+         off = (h - t) / 2;
+         screen_rect_set_clip(VR_MAIN, x, off, w, t);
+@@ -110,6 +123,15 @@ void screen_setup_view_rects(void)
+     int hx0, hy0, hx1, hy1;
+ 
+     screen_get_mode_size(DAT_005bef98, &x, &y, &w, &h);
++#ifdef NFS4_GLES
++    if (WIDE16 && g_conntype != 1) {
++        /* as the original's widescreen: a 4:3 view of the whole width, moved up by half of what is cut, seen through
++           the 16:9 of the mode */
++        off = (w * 3 / 4 - h) / 2;
++        screen_rect_set(VR_MAIN, x, -off - off / 2, w, w * 3 / 4);
++        screen_rect_set_clip(VR_MAIN, x, y, w, h);
++    } else
++#endif
+     if (g_fov_wide == 0 || g_conntype == 1) {
+         screen_rect_set(VR_MAIN, x, y, w, h);
+         screen_rect_set_clip(VR_MAIN, x, y, w, h);
+@@ -146,7 +168,7 @@ void screen_setup_view_rects(void)
+ void screen_draw_border_quads(void)
+ {
+     g_stepcnt = g_stepcnt - 1;
+-    if (g_a28 < g_bw || (g_fov_wide != 0 && g_conntype != 1)) {
++    if (g_a28 < g_bw || (WIDE_ON && g_conntype != 1)) {
+         render_setstate(1, 0);
+         render_setstate(4, 0);
+         if (g_conntype == 1)
+@@ -171,7 +193,7 @@ void screen_step_view_size(int dir)
+     if (dir < 0)
+         step = -step;
+     old_w = g_a28;
+-    if (g_fov_wide == 0 || g_conntype == 1)
++    if (!WIDE_ON || g_conntype == 1)
+         screen_scale_rect_pair(VR_MAIN, step);
+     else
+         screen_scale_rect_pair_wide(VR_MAIN, step);
+@@ -199,7 +221,7 @@ void screen_step_view_size(int dir)
+ void screen_scale_rect_pair_wide(int *r, int delta)
+ {
+     int dh = (delta * 3) / 4;
+-    int dc = (delta * 8) / 16;
++    int dc = (delta * (WIDE16 ? 9 : 8)) / 16;
+     int nw, nh;
+ 
+     if (delta != 0) {
+@@ -415,6 +437,20 @@ int screen_find_video_mode(int width, int bpp)
+     return best;
+ }
+ 
++#ifdef NFS4_GLES
++/* the 16:9 mode of the driver, or the given one if there is none (the null driver of the tests) */
++int screen_find_wide_mode(int mode)
++{
++    VidInfo *info = ((about_fn)p_THRASH_about)();
++    int i;
++
++    for (i = 1; i <= info->nmodes; i++)
++        if (VI_MODES(info)[i].w * 9 == VI_MODES(info)[i].h * 16)
++            return i;
++    return mode;
++}
++#endif
++
+ /* switches the THRASH video mode (retrying 10 times), refreshes the mode copy, bounds and screen */
+ /* 0x51a710 */
+ void screen_set_video_mode(int mode)
+diff --git a/src/game/render/seg177_camview.c b/src/game/render/seg177_camview.c
+index e3f81dd695c2fb4df1623a13b64d0b38e59f1300..e5f4781e3fc1cd73c4b1b5630f2a312d956e76dc 100644
+--- a/src/game/render/seg177_camview.c
++++ b/src/game/render/seg177_camview.c
+@@ -1,5 +1,8 @@
+ /* seg177: camera view / projection setup (camview_*). */
+ #include "nfs4.h"
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++#endif
+ 
+ #define g_view_rects    ((char *)&DAT_00853a30)               /* split-screen view rects, stride 0x20 */
+ #define g_view_full     ((int *)&DAT_00853a10)      /* full-screen view rect */
+@@ -13,7 +16,11 @@ int camview_get_fov_degrees(void)
+ 
+     if ((*(unsigned int *)&g_fov_mode) == 1)
+         fov = 75;
++#ifdef NFS4_GLES
++    if (g_fov_wide != 0 || sdlv_wide())
++#else
+     if (g_fov_wide != 0)
++#endif
+         fov += 15;
+     return fov;
+ }
+diff --git a/src/include/platform/sdl_plat.h b/src/include/platform/sdl_plat.h
+index 1885695215a864c1c71effd6c19e129e85963192..69685c0e760f3d1896712996dbafa6f04b37cb3a 100644
+--- a/src/include/platform/sdl_plat.h
++++ b/src/include/platform/sdl_plat.h
+@@ -77,6 +77,13 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
+ int sdlp_joy_prop(int dev, int axis, int saturation, int *value, int set);
+ /* the DIJOYSTATE (0x50 bytes) of a controller; 0 when it is gone */
+ int sdlp_joy_state(int dev, unsigned int *st);
++#ifdef NFS4_GLES
++/* the handheld has no keyboard: the pad gives the keys of the menus (docs in sdl_plat.c, "the pad as keys").
++   race: the game reads the controllers for the race now, paused or not; capture: the controls screen waits for a button */
++void sdlp_pad_race(int paused);
++void sdlp_pad_capture(void);
++int sdlp_widescreen(void);                     /* [SDL] Widescreen: the race in a 16:9 mode */
++#endif
+ 
+ /* ---- force feedback as gamepad rumble (spec R05 T04, docs/platform/rumble.md) ----
+    seg060's DirectInput force feedback calls, from the game thread. A gamepad with rumble gets the force feedback
 diff --git a/src/include/platform/sdl_video.h b/src/include/platform/sdl_video.h
-index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..49c88fe5238f59c15ec7afbc4584f4498d70d7a1 100644
+index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..c92e141e57a755dc786499f0e8b671621e951155 100644
 --- a/src/include/platform/sdl_video.h
 +++ b/src/include/platform/sdl_video.h
-@@ -24,6 +24,9 @@ void sdlv_tex_reload(void);
+@@ -24,6 +24,13 @@ void sdlv_tex_reload(void);
  /* the frame the game has just drawn, before its flip, as a PNG (spec A13, --shot); 0 when it could not be written.
     Only on the main thread, with the driver running */
  int sdlv_save_frame(const char *path);
 +#ifdef NFS4_GLES
 +void sdlv_gl_attributes(void);                 /* before the window is made: the OpenGL ES 3.0 context */
++int screen_find_wide_mode(int mode);           /* seg150: the 16:9 mode of the driver, or mode */
++int sdlv_wide(void);                           /* the mode is 16:9 */
++int sdlv_flat(int on);                         /* 16:9: 1 = what is drawn next is 2D (HUD, menus), kept in the 4:3 middle;
++                                                  0 = the view of the race, the whole width. Returns the value before */
 +#endif
  #ifdef NFS4_HEADLESS
  int sdlv_save_front(const char *path);         /* the last one presented (spec A14) */
@@ -92,10 +557,23 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..284089e27c8d221c45d49b3fd208039b
      X(void, glCompileShader, (GLuint)) \
      X(void, glCompressedTexImage2D, (GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) \
 diff --git a/src/platform/sdl_plat.c b/src/platform/sdl_plat.c
-index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..649f81d9f0250bb73b690ef6fe2561d42efb8120 100644
+index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00bdf2ccac3 100644
 --- a/src/platform/sdl_plat.c
 +++ b/src/platform/sdl_plat.c
-@@ -378,6 +378,9 @@ void *sdlp_window_create(int fullscreen, int w, int h, const char *title)
+@@ -21,6 +21,12 @@
+                                at the start of every race. Pause/Break turns it off and on in the race (with
+                                AutoDrive=0 it turns mode 2 on)
+      AutoDriveTune=k=v;k=v     the controller of mode 2 (src/runtime/autodrive.c, ad_tune)
++     Widescreen=1              GLES build: the race in 1280x720 (default 0: the 4:3 of the original)
++     PadMenu=0                 GLES build: the pad does not give keys to the menus (default 1)
++     PadConfirm=b PadBack=a    GLES build: buttons of Enter, Esc and pause (a b x y l r select start; default a, b, start)
++     PadPause=start
++     PadTriggers=0             GLES build: L2 and R2 together on the Z axis, as DirectInput, not as buttons 10 and 11
++     PadTest=<file>            GLES build: a virtual pad that plays the lines "<ms> <button> <0|1>" (tests)
+      Rumble=0                  no force feedback: gamepads without the force feedback flag (default 1: the game's
+                                effects as rumble, spec R05, docs/platform/rumble.md)
+      RumbleGain=100            strength of the rumble, percent (on top of the game's own force feedback settings)
+@@ -378,6 +384,9 @@ void *sdlp_window_create(int fullscreen, int w, int h, const char *title)
          if (w <= 0 || h <= 0 || cfg_int("WindowWidth", 0) > 0)
              window_default_size(&w, &h);
      }
@@ -105,11 +583,347 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..649f81d9f0250bb73b690ef6fe2561d4
      g_win = SDL_CreateWindow(title != NULL ? title : "nfs4", w, h, fl);
      if (g_win == NULL) {
          lg("SDL_CreateWindow(%dx%d, flags %#llx): %s", w, h, (unsigned long long)fl, SDL_GetError());
+@@ -791,6 +800,9 @@ static void on_event(const SDL_Event *e)
+     }
+ }
+ 
++#ifdef NFS4_GLES
++static int pad_tick(void);                  /* the pad as keys, with the controllers below */
++#endif
+ #ifndef _WIN32
+ /* spec R10b T01: NFS4SDL_TESTHANG=<s> makes the window thread spin without handling events <s> seconds after its
+    first message (the test of the heartbeat of tools/debug/hang_watch.py); outside Windows only */
+@@ -844,9 +856,14 @@ int sdlp_get_message(unsigned int *m)
+ #ifdef _WIN32
+         if (SDL_WaitEvent(&e))
+             on_event(&e);
++#else
++#ifdef NFS4_GLES
++        if (SDL_WaitEventTimeout(&e, pad_tick()))
++            on_event(&e);
+ #else
+         if (SDL_WaitEventTimeout(&e, 500))      /* spec R10b T01: the heartbeat goes on with no events */
+             on_event(&e);
++#endif
+ #endif
+     }
+ }
+@@ -919,6 +936,227 @@ typedef struct {
+ static Joy g_joy[16];
+ static int g_njoy;
+ 
++#ifdef NFS4_GLES
++/* ---- the pad as keys ----
++   The menus of the game only know the keyboard and the mouse (in the race's own, any button was Enter). On the handheld
++   the window thread turns the pad into keys, through on_key: in the menus the d-pad and the left stick are the arrows, with
++   repetition, PadConfirm is Enter and PadBack is Esc; in the race only PadPause (and the menu button) is Esc.
++   The game says where it is: it reads the controllers for the race all the time (sdlp_pad_race), and never in the
++   menus outside it; the controls screen reads them while it waits for a button (sdlp_pad_capture). */
++enum { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC, PK_N };
++static const SDL_Scancode k_pad_scan[PK_N] = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
++                                              SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE};
++static SDL_AtomicInt g_pad_race_at, g_pad_paused, g_pad_cap_at;     /* SDL_GetTicks of the last call; 0: never */
++static SDL_AtomicInt g_pad_mask;            /* capture: buttons already down when it began, hidden until released */
++static int g_pad_menu, g_pad_trig, g_pad_confirm, g_pad_back, g_pad_pause;
++static struct { int down; Uint64 next; } g_pk[PK_N];
++
++static int recent(SDL_AtomicInt *at, int ms)
++{
++    int t = SDL_GetAtomicInt(at);
++
++    return t != 0 && (int)SDL_GetTicks() - t < ms;
++}
++
++void sdlp_pad_race(int paused)
++{
++    SDL_SetAtomicInt(&g_pad_paused, paused);
++    SDL_SetAtomicInt(&g_pad_race_at, (int)SDL_GetTicks() | 1);
++}
++
++int sdlp_widescreen(void)
++{
++    static int on = -1;
++
++    if (on < 0)
++        on = cfg_int("Widescreen", 0) != 0;
++    return on;
++}
++
++static int pad_cfg(const char *key, int def)
++{
++    static const struct { const char *name; int b; } n[] = {
++        {"a", SDL_GAMEPAD_BUTTON_EAST}, {"b", SDL_GAMEPAD_BUTTON_SOUTH}, {"x", SDL_GAMEPAD_BUTTON_NORTH},
++        {"y", SDL_GAMEPAD_BUTTON_WEST}, {"l", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
++        {"r", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {"select", SDL_GAMEPAD_BUTTON_BACK}, {"start", SDL_GAMEPAD_BUTTON_START}};
++    char buf[32];
++    const char *v = cfg(key, buf, sizeof(buf));
++    int i;
++
++    for (i = 0; v != NULL && i < (int)SDL_arraysize(n); i++)
++        if (SDL_strcasecmp(v, n[i].name) == 0)
++            return n[i].b;
++    return def;
++}
++
++static int pad_buttons(SDL_Gamepad *p)
++{
++    int i, m = 0;
++
++    for (i = 0; i < SDL_GAMEPAD_BUTTON_COUNT && i < 30; i++)
++        if (SDL_GetGamepadButton(p, (SDL_GamepadButton)i))
++            m |= 1 << i;
++    return m;
++}
++
++#define PAD_L2 (1 << 28)                    /* above the buttons of SDL */
++#define PAD_R2 (1 << 29)
++
++static int pad_state(SDL_Gamepad *p)
++{
++    int m = pad_buttons(p) & ~(PAD_L2 | PAD_R2);
++
++    if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 8000) m |= PAD_L2;
++    if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 8000) m |= PAD_R2;
++    return m;
++}
++
++void sdlp_pad_capture(void)
++{
++    int i, m = 0;
++
++    if (!recent(&g_pad_cap_at, 300)) {      /* it begins now: the button that opened it is still down */
++        for (i = 0; i < g_njoy; i++)
++            if (g_joy[i].pad != NULL)
++                m |= pad_state(g_joy[i].pad);
++        SDL_SetAtomicInt(&g_pad_mask, m);
++    }
++    SDL_SetAtomicInt(&g_pad_cap_at, (int)SDL_GetTicks() | 1);
++}
++
++static void pad_key(int k, int down, int repeat)
++{
++    SDL_KeyboardEvent e;
++
++    SDL_zero(e);
++    e.scancode = k_pad_scan[k];
++    e.down = down != 0;
++    e.repeat = repeat != 0;
++    on_key(&e);
++}
++
++static void pad_test(void);
++
++/* on the window thread, at every turn of its loop; returns how long it may sleep (ms) */
++static int pad_tick(void)
++{
++    int want[PK_N] = {0}, i, k, any = 0, capture, race, m;
++    Uint64 now = SDL_GetTicks();
++
++    if (g_njoy == 0 || !g_pad_menu)
++        return 500;
++    pad_test();
++    capture = recent(&g_pad_cap_at, 300);
++    race = recent(&g_pad_race_at, 300) && !SDL_GetAtomicInt(&g_pad_paused);
++    for (i = 0; i < g_njoy; i++) {
++        SDL_Gamepad *p = g_joy[i].pad;
++        int x, y;
++
++        if (p == NULL)
++            continue;
++        m = pad_state(p);
++        want[PK_ESC] |= (m >> SDL_GAMEPAD_BUTTON_GUIDE) & 1;
++        if (capture)
++            continue;
++        if (race) {
++            want[PK_ESC] |= (m >> g_pad_pause) & 1;
++            continue;
++        }
++        x = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX);
++        y = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY);
++        want[PK_UP] |= ((m >> SDL_GAMEPAD_BUTTON_DPAD_UP) & 1) || y < -20000;
++        want[PK_DOWN] |= ((m >> SDL_GAMEPAD_BUTTON_DPAD_DOWN) & 1) || y > 20000;
++        want[PK_LEFT] |= ((m >> SDL_GAMEPAD_BUTTON_DPAD_LEFT) & 1) || x < -20000;
++        want[PK_RIGHT] |= ((m >> SDL_GAMEPAD_BUTTON_DPAD_RIGHT) & 1) || x > 20000;
++        want[PK_ENTER] |= (m >> g_pad_confirm) & 1;
++        want[PK_ESC] |= ((m >> g_pad_back) & 1) || ((m >> g_pad_pause) & 1);
++    }
++    for (k = 0; k < PK_N; k++) {
++        static int held[PK_N];              /* seen down in another place (race, capture): no key until it is released */
++        static int place;
++        int here = capture ? 2 : race ? 1 : 0;
++
++        if (k == 0 && here != place) {
++            for (i = 0; i < PK_N; i++)
++                held[i] = 1;
++            place = here;
++        }
++        if (!want[k])
++            held[k] = 0;
++        else if (held[k] && !g_pk[k].down)
++            want[k] = 0;
++        if (want[k] && !g_pk[k].down) {
++            pad_key(k, 1, 0);
++            g_pk[k].next = now + 400;
++        } else if (!want[k] && g_pk[k].down) {
++            pad_key(k, 0, 0);
++        } else if (want[k] && k <= PK_RIGHT && now >= g_pk[k].next) {
++            pad_key(k, 1, 1);
++            g_pk[k].next = now + 90;
++        }
++        g_pk[k].down = want[k];
++        any |= want[k];
++    }
++    (void)any;
++    return 16;
++}
++
++/* [SDL] PadTest: a virtual pad moved by a file, to test all this without the device */
++static SDL_Joystick *g_vpad;
++static struct { int ms, b, down; } g_vt[256];
++static int g_vn, g_vi;
++
++static void pad_test_open(void)
++{
++    char buf[512], line[128], name[32];
++    const char *path = cfg("PadTest", buf, sizeof(buf));
++    SDL_VirtualJoystickDesc d;
++    SDL_JoystickID id;
++    FILE *f;
++
++    if (path == NULL || path[0] == 0 || (f = fopen(path, "r")) == NULL)
++        return;
++    while (g_vn < 256 && fgets(line, sizeof(line), f) != NULL)
++        if (sscanf(line, "%d %31s %d", &g_vt[g_vn].ms, name, &g_vt[g_vn].down) == 3) {
++            g_vt[g_vn].b = SDL_strcmp(name, "l2") == 0 ? 100 + SDL_GAMEPAD_AXIS_LEFT_TRIGGER
++                         : SDL_strcmp(name, "r2") == 0 ? 100 + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
++                         : SDL_strcmp(name, "stickx") == 0 ? 100 + SDL_GAMEPAD_AXIS_LEFTX
++                         : (int)SDL_GetGamepadButtonFromString(name);
++            g_vn++;
++        }
++    fclose(f);
++    SDL_INIT_INTERFACE(&d);
++    d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
++    d.naxes = SDL_GAMEPAD_AXIS_COUNT;
++    d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
++    d.name = "TRIMUI Player1";
++    id = SDL_AttachVirtualJoystick(&d);
++    g_vpad = id != 0 ? SDL_OpenJoystick(id) : NULL;
++    if (g_vpad != NULL) {
++        SDL_SetJoystickVirtualAxis(g_vpad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, -32768);
++        SDL_SetJoystickVirtualAxis(g_vpad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
++    }
++    lg("PadTest: %d steps, pad %s", g_vn, g_vpad != NULL ? "ok" : SDL_GetError());
++}
++
++static void pad_test(void)
++{
++    if (g_vpad == NULL)
++        return;
++    while (g_vi < g_vn && (Uint64)g_vt[g_vi].ms <= SDL_GetTicks()) {
++        int b = g_vt[g_vi].b, v = g_vt[g_vi].down;
++
++        if (b >= 100)
++            SDL_SetJoystickVirtualAxis(g_vpad, b - 100, b == 100 ? (Sint16)(v * 32767) : v ? 32767 : -32768);
++        else
++            SDL_SetJoystickVirtualButton(g_vpad, b, v != 0);
++        lg("PadTest: %d %s", b, v ? "down" : "up");
++        g_vi++;
++    }
++    SDL_UpdateJoysticks();
++}
++#endif
++
+ int sdlp_joy_open_all(void)
+ {
+     SDL_JoystickID *ids;
+@@ -929,11 +1167,22 @@ int sdlp_joy_open_all(void)
+         lg("headless: no controllers");
+         return 0;                       /* a controller plugged in must not reach the tests */
+     }
++#endif
++#ifdef NFS4_GLES
++    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   /* one window, and its focus may not be given */
+ #endif
+     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+         lg("SDL_Init(GAMEPAD): %s", SDL_GetError());
+         return 0;
+     }
++#ifdef NFS4_GLES
++    g_pad_menu = cfg_int("PadMenu", 1);
++    g_pad_trig = cfg_int("PadTriggers", 1);
++    g_pad_confirm = pad_cfg("PadConfirm", SDL_GAMEPAD_BUTTON_EAST);
++    g_pad_back = pad_cfg("PadBack", SDL_GAMEPAD_BUTTON_SOUTH);
++    g_pad_pause = pad_cfg("PadPause", SDL_GAMEPAD_BUTTON_START);
++    pad_test_open();
++#endif
+     ids = SDL_GetJoysticks(&n);
+     for (i = 0; ids != NULL && i < n && g_njoy < 16; i++) {
+         Joy *j = &g_joy[g_njoy];
+@@ -1018,6 +1267,12 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
+         *buttons = 0x3ff;                   /* A B X Y LB RB Back Start L3 R3 */
+         *povs = 1;                          /* the d-pad */
+         *axes = 0x1f;                       /* X Y Z Rx Ry */
++#ifdef NFS4_GLES
++        if (g_pad_trig) {
++            *buttons |= 0xc00;              /* L2 R2 */
++            *axes = 0x1b;                   /* no Z */
++        }
++#endif
+         return;
+     }
+     *buttons = (unsigned int)(((Uint64)1 << mini(SDL_GetNumJoystickButtons(j), 32)) - 1);
+@@ -1101,6 +1356,10 @@ int sdlp_joy_state(int dev, unsigned int *st)
+         raw[2] = z < -32768 ? -32768 : z > 32767 ? 32767 : z;
+         raw[3] = SDL_GetGamepadAxis(d->pad, SDL_GAMEPAD_AXIS_RIGHTX);
+         raw[4] = SDL_GetGamepadAxis(d->pad, SDL_GAMEPAD_AXIS_RIGHTY);
++#ifdef NFS4_GLES
++        if (g_pad_trig)
++            raw[2] = 0;
++#endif
+         for (i = 0; i < 5; i++)
+             st[i] = axis_di(raw[i], d->dz[i], d->sat[i]);
+         for (i = 0; i < 10; i++)
+@@ -1109,6 +1368,25 @@ int sdlp_joy_state(int dev, unsigned int *st)
+         if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) h |= SDL_HAT_RIGHT;
+         if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) h |= SDL_HAT_DOWN;
+         if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) h |= SDL_HAT_LEFT;
++#ifdef NFS4_GLES
++        if (g_pad_trig) {
++            btn[10] = lt > 8000 ? 0x80 : 0;
++            btn[11] = rt > 8000 ? 0x80 : 0;
++        }
++        if (recent(&g_pad_cap_at, 300)) {   /* the button that opened the capture is not the answer */
++            int m = SDL_GetAtomicInt(&g_pad_mask) & pad_state(d->pad);
++
++            SDL_SetAtomicInt(&g_pad_mask, m);
++            for (i = 0; i < 10; i++)
++                if (m & (1 << b[i]))
++                    btn[i] = 0;
++            if (m & PAD_L2) btn[10] = 0;
++            if (m & PAD_R2) btn[11] = 0;
++            if (m & (1 << SDL_GAMEPAD_BUTTON_DPAD_UP | 1 << SDL_GAMEPAD_BUTTON_DPAD_DOWN |
++                     1 << SDL_GAMEPAD_BUTTON_DPAD_LEFT | 1 << SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
++                h = 0;
++        }
++#endif
+         st[8] = hat_di(h);
+         ffb_update(dev);                    /* effects that ran their duration, the renewal of a long rumble */
+         return 1;
 diff --git a/src/platform/sdl_video.c b/src/platform/sdl_video.c
-index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a9fd9aa25 100644
+index 9b973b86c326e3cca771322edb2a4145ff321b4d..b7a55b05e2be60c241946ccfe5335de6e0637e99 100644
 --- a/src/platform/sdl_video.c
 +++ b/src/platform/sdl_video.c
-@@ -261,6 +261,9 @@ static int g_aniso_ok;                  /* the extension is there */
+@@ -140,6 +140,9 @@ static TMode g_modes[] = {
+     { 1280, 960, 16, 4, 1, 3, 3 },
+     { 1400, 1050, 16, 4, 1, 3, 3 },
+     { 1600, 1200, 16, 4, 1, 3, 3 },
++#ifdef NFS4_GLES
++    { 1280, 720, 16, 4, 1, 3, 3 },      /* the wide race; the lists of the game only take 4:3 modes */
++#endif
+ };
+ #define NMODES ((int)(sizeof(g_modes) / sizeof(g_modes[0])) - 1)
+ static TAbout g_about;
+@@ -261,6 +264,9 @@ static int g_aniso_ok;                  /* the extension is there */
  #endif
  static int g_a2c = 1;                   /* [SDL] AlphaToCoverage: cut-out textures (trees, fences) by MSAA coverage */
  static GLint u_a2c, u_mul;
@@ -119,7 +933,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
  static int g_fxaa = 1;                  /* FXAA: post-process anti-aliasing when presenting */
  static GLuint g_prog_blit;
  static GLint ub_rect, ub_uv, ub_tex;
-@@ -374,7 +377,7 @@ static void lock_toggle(int enter)
+@@ -374,7 +380,7 @@ static void lock_toggle(int enter)
  /* ---- GL setup ---- */
  
  static const char *k_vs =
@@ -128,7 +942,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "layout(location = 0) in vec4 a_pos;\n"     /* x, y, z, rhw */
      "layout(location = 1) in vec4 a_col;\n"     /* bytes B, G, R, A */
      "layout(location = 2) in vec2 a_uv;\n"
-@@ -397,7 +400,7 @@ static const char *k_vs =
+@@ -397,7 +403,7 @@ static const char *k_vs =
      "}\n";
  
  static const char *k_fs =
@@ -137,7 +951,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "in vec4 v_col;\n"
      "in vec2 v_uv;\n"
      "in float v_w;\n"
-@@ -410,10 +413,17 @@ static const char *k_fs =
+@@ -410,10 +416,17 @@ static const char *k_fs =
      "uniform int u_fog;\n"
      "uniform float u_fogdens;\n"
      "uniform vec3 u_fogcol;\n"
@@ -155,7 +969,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      /* the alpha becomes coverage: magnified, an edge one pixel wide; minified (mipmaps), the average as it is, so
         that distant leaves do not vanish */
      "    vec2 tc = v_uv * vec2(textureSize(u_tex, 0));\n"
-@@ -432,7 +442,7 @@ static const char *k_fs =
+@@ -432,7 +445,7 @@ static const char *k_fs =
      "}\n";
  
  static const char *k_vs_present =
@@ -164,7 +978,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "out vec2 v_uv;\n"
      "void main() {\n"
      "    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);\n"
-@@ -442,7 +452,7 @@ static const char *k_vs_present =
+@@ -442,7 +455,7 @@ static const char *k_vs_present =
  
  /* present: optional FXAA (the "fast" FXAA 3.11 by Timothy Lottes, on render-size texels), then the gamma */
  static const char *k_fs_present =
@@ -173,7 +987,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "in vec2 v_uv;\n"
      "uniform sampler2D u_tex;\n"
      "uniform float u_gamma;\n"
-@@ -477,7 +487,7 @@ static const char *k_fs_present =
+@@ -477,7 +490,7 @@ static const char *k_fs_present =
  
  /* the game's pixels (mode size) drawn scaled into a render-size FBO; alpha 0 = pixel the game did not change */
  static const char *k_vs_blit =
@@ -182,7 +996,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "uniform vec4 u_rect;\n"                    /* NDC x0, y0, x1, y1 */
      "uniform vec4 u_uv;\n"                      /* u0, v0, u1, v1 */
      "out vec2 v_uv;\n"
-@@ -488,7 +498,7 @@ static const char *k_vs_blit =
+@@ -488,7 +501,7 @@ static const char *k_vs_blit =
      "}\n";
  
  static const char *k_fs_blit =
@@ -191,7 +1005,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "in vec2 v_uv;\n"
      "uniform sampler2D u_tex;\n"
      "out vec4 o_col;\n"
-@@ -500,7 +510,7 @@ static const char *k_fs_blit =
+@@ -500,7 +513,7 @@ static const char *k_fs_blit =
  
  /* a tiled image put together at the mode's size, scaled up: bilinear with premultiplied alpha, inside its box */
  static const char *k_fs_img =
@@ -200,7 +1014,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      "in vec2 v_uv;\n"                          /* game pixels */
      "uniform sampler2D u_tex;\n"
      "uniform vec4 u_box;\n"                    /* first and last pixel */
-@@ -587,6 +597,9 @@ static int gl_setup(void)
+@@ -587,6 +600,9 @@ static int gl_setup(void)
      u_mul = glGetUniformLocation(g_prog, "u_mul");
      u_aref = glGetUniformLocation(g_prog, "u_aref");
      u_a2c = glGetUniformLocation(g_prog, "u_a2c");
@@ -210,7 +1024,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      u_fog = glGetUniformLocation(g_prog, "u_fog");
      u_fogdens = glGetUniformLocation(g_prog, "u_fogdens");
      u_fogcol = glGetUniformLocation(g_prog, "u_fogcol");
-@@ -613,6 +626,44 @@ static int gl_setup(void)
+@@ -613,6 +629,44 @@ static int gl_setup(void)
      return 1;
  }
  
@@ -255,7 +1069,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
  /* ---- framebuffers ---- */
  
  static void bind_target(void)
-@@ -673,10 +724,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -673,10 +727,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
          for (c = 0; c < w; c++) {
              unsigned v = px[(size_t)r * pitch + c];
              unsigned a = (orig == NULL || orig[(size_t)r * pitch + c] != v) ? 0xff000000u : 0;
@@ -271,7 +1085,18 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[i]);
      glViewport(0, 0, g_RW, g_RH);
      glDisable(GL_SCISSOR_TEST);
-@@ -732,7 +787,7 @@ static void render_size(int w, int h)
+@@ -704,6 +762,10 @@ static void render_size(int w, int h)
+     if (g_render_cfg_w > 0 && g_render_cfg_h > 0) {
+         g_RW = g_render_cfg_w;
+         g_RH = g_render_cfg_h;
++#ifdef NFS4_GLES
++        if (w * 9 == h * 16)
++            g_RW = g_RH * w / h;            /* the wide race with a render size meant for 4:3: the height counts */
++#endif
+     } else if (g_scale_cfg > 0) {
+         g_RW = w * g_scale_cfg;
+         g_RH = h * g_scale_cfg;
+@@ -732,7 +794,7 @@ static void render_size(int w, int h)
  static void color_tex(GLuint t, int w, int h, GLint filt)
  {
      glBindTexture(GL_TEXTURE_2D, t);
@@ -280,7 +1105,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-@@ -926,13 +981,17 @@ static void hd_upload(THd *d, const TpImage *img)
+@@ -926,13 +988,17 @@ static void hd_upload(THd *d, const TpImage *img)
      glBindTexture(GL_TEXTURE_2D, d->id);
      for (i = 0; i < img->nlevels; i++) {
          if (img->fmt == TP_BGRA)
@@ -299,7 +1124,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      d->bytes = img->bytes;
      d->state = HD_READY;
      g_hdbytes += d->bytes;
-@@ -1037,7 +1096,9 @@ static void hd_keys(void)
+@@ -1037,7 +1103,9 @@ static void hd_keys(void)
      g_hdbytes = 0;
      g_hdfull = 0;
      hd_open();
@@ -309,7 +1134,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      for (i = 0; i < g_ntex; i++) {
          g_tex[i].hd = NULL;
          if (g_hdpacks && g_tex[i].uploads != 0)
-@@ -1080,8 +1141,12 @@ static void apply_state(void)
+@@ -1080,8 +1148,12 @@ static void apply_state(void)
      if (g_aniso_ok)
          glSamplerParameteri(g_sampler, GL_MAX_ANISO_TEX, mip ? g_aniso : 1);
      glSamplerParameteri(g_sampler, GL_TEXTURE_MAG_FILTER, blocks ? GL_NEAREST : filt);
@@ -322,7 +1147,46 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      glUniform1i(u_a2c, a2c);
      if (a2c)
          glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
-@@ -1285,10 +1350,11 @@ static int save_buffer(int phys, const char *path)
+@@ -1213,6 +1285,26 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
+     return st.cull == 1 ? cross < 0.0f : cross >= 0.0f;
+ }
+ 
++#ifdef NFS4_GLES
++/* 16:9: the game scales its 640x480 screens to the whole mode, each axis by itself. The 2D is put back in the 4:3 middle */
++static int g_flat = 1;
++
++int sdlv_wide(void) { return g_W > 0 && g_W * 9 == g_H * 16; }   /* 0x0: another driver draws (the tests) */
++
++int sdlv_flat(int on)
++{
++    int old = g_flat;
++
++    g_flat = on;
++    return old;
++}
++
++static float flat_x(float x)
++{
++    return g_flat && sdlv_wide() ? x * 0.75f + g_W * 0.125f : x;
++}
++#endif
++
+ static void put_tri(const TVert *a, const TVert *b, const TVert *c)
+ {
+     if (g_bn + 3 > BATCH_MAX)
+@@ -1220,6 +1312,11 @@ static void put_tri(const TVert *a, const TVert *b, const TVert *c)
+     g_batch[g_bn++] = *a;
+     g_batch[g_bn++] = *b;
+     g_batch[g_bn++] = *c;
++#ifdef NFS4_GLES
++    g_batch[g_bn - 3].x = flat_x(a->x);
++    g_batch[g_bn - 2].x = flat_x(b->x);
++    g_batch[g_bn - 1].x = flat_x(c->x);
++#endif
+ }
+ 
+ static void tri(const TVert *a, const TVert *b, const TVert *c)
+@@ -1285,10 +1382,11 @@ static int save_buffer(int phys, const char *path)
          return 0;
      resolve(phys);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(phys));
@@ -336,7 +1200,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      if (s != NULL) {
          ok = SDL_SavePNG(s, path);
          if (!ok)
-@@ -1441,6 +1507,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
+@@ -1441,6 +1539,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
      return 0;
  }
  
@@ -359,7 +1223,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
  /* ---- exports ---- */
  
  static void setup_about(void)
-@@ -1556,12 +1638,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1556,12 +1670,14 @@ EXPORT int __stdcall THRASH_init(void)
      fail("builtin: not in the x87 build of x86-64 (use the null driver, or the build with SSE)");
      return 0;
  #endif
@@ -374,7 +1238,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      g_ctx = SDL_GL_CreateContext(g_win);
      if (g_ctx == NULL) {
          fail("SDL_GL_CreateContext: %s", SDL_GetError());
-@@ -1625,13 +1709,16 @@ static GLuint tex_new(int w, int h)
+@@ -1625,13 +1741,16 @@ static GLuint tex_new(int w, int h)
  
      glGenTextures(1, &id);
      glBindTexture(GL_TEXTURE_2D, id);
@@ -393,7 +1257,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      return id;
  }
  
-@@ -1674,12 +1761,12 @@ static void tex_upload(GLuint id, int w, int h)
+@@ -1674,12 +1793,12 @@ static void tex_upload(GLuint id, int w, int h)
      int lv = 0;
  
      glBindTexture(GL_TEXTURE_2D, id);
@@ -408,7 +1272,21 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      }
  }
  
-@@ -2026,7 +2113,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
+@@ -1964,6 +2083,13 @@ EXPORT int __stdcall THRASH_clearwindow(void)
+     bind_target();
+     if (g_clip[2] > g_clip[0] && g_clip[3] > g_clip[1]) {
+         glEnable(GL_SCISSOR_TEST);
++#ifdef NFS4_GLES
++        if (g_clip[0] > 0 || g_clip[2] < g_W) {     /* part of the 2D, as the mirror: where flat_x puts it */
++            int x0 = rx((int)flat_x((float)g_clip[0])), x1 = rx((int)flat_x((float)g_clip[2]));
++
++            glScissor(x0, ry(g_clip[1]), x1 - x0, ry(g_clip[3]) - ry(g_clip[1]));
++        } else
++#endif
+         glScissor(rx(g_clip[0]), ry(g_clip[1]), rx(g_clip[2]) - rx(g_clip[0]), ry(g_clip[3]) - ry(g_clip[1]));
+         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+         glClearColor(((st.bg >> 16) & 0xff) / 255.0f, ((st.bg >> 8) & 0xff) / 255.0f, (st.bg & 0xff) / 255.0f, 1.0f);
+@@ -2026,7 +2152,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
      flush();
      lock_toggle(1);
      read_game(g_phys[w], 0, 0, g_W, g_H);
@@ -417,7 +1295,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a
      memcpy(g_lockorig[w], g_lockbuf[w], (size_t)g_W * g_H * 2);
      bind_target();
      g_locked = w;
-@@ -2070,7 +2157,7 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+@@ -2070,7 +2196,7 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
      flush();
      lock_toggle(1);
      read_game(g_phys[win], x, y, w, h);

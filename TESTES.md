@@ -89,7 +89,10 @@ filtro da placa são esperadas em O. Registre-as com captura e causa.
   inicial: média de 30 ou mais, sem queda abaixo de 25. A simulação não pode desacelerar quando o quadro cai.
 - **Som:** 10 min sem falhas; em D x P, o canal A da camada 4 é idêntico.
 - **Entrada:** todos os botões e analógicos do diagnóstico; navegar no menu, acelerar, frear, marcha, câmera, pausa,
-  sair. O upstream junta L2 e R2 num eixo só, como o DirectInput.
+  sair, remapear em Options > Controllers e reabrir. Sem o aparelho: `NFS4SDL_PADTEST=<arquivo>`, com linhas
+  `<ms> <botão do SDL> <0|1>`, cria um controle virtual (só na versão GLES).
+- **Widescreen:** a mesma corrida com `NFS4SDL_WIDESCREEN` 0 e 1 dá o mesmo `cars` no `--summary`; HUD sem deformar, espelho,
+  pausa, carregamento e tela dividida conferidos por captura.
 - **Resistência em P:** 30 min de corrida, dormir e acordar, memória livre no início e no fim, temperatura.
 
 ## Registro

@@ -36,18 +36,30 @@ export SDL_VIDEO_DRIVER=tg5040
 # sem udev, como o SDL do handkit, testado no mesmo chip: a detecção do controle não depende do udevd do firmware
 export SDL_JOYSTICK_DISABLE_UDEV=1
 
-# perfil.txt: fidelidade (padrão, 640x480 como o original), nitido ou melhorado
+# controles.txt: botões dos menus e gatilhos (as ações da corrida se trocam no próprio jogo, em Options > Controllers)
+opcao() { grep -i "^ *$1 *=" "$GAMEDIR/controles.txt" 2>/dev/null | head -n 1 | cut -d= -f2 | tr -d ' \r\n' | tr 'A-Z' 'a-z'; }
+v=$(opcao confirmar); export NFS4SDL_PADCONFIRM="${v:-a}"
+v=$(opcao voltar);    export NFS4SDL_PADBACK="${v:-b}"
+v=$(opcao pausa);     export NFS4SDL_PADPAUSE="${v:-start}"
+case "$(opcao gatilhos)" in eixo) export NFS4SDL_PADTRIGGERS=0 ;; *) export NFS4SDL_PADTRIGGERS=1 ;; esac
+echo "controles: confirmar=$NFS4SDL_PADCONFIRM voltar=$NFS4SDL_PADBACK pausa=$NFS4SDL_PADPAUSE gatilhos=$NFS4SDL_PADTRIGGERS"
+
+# perfil.txt: fidelidade (padrão, 640x480 como o original), nitido, melhorado ou widescreen (corrida em 1280x720)
+export NFS4SDL_WIDESCREEN=0
 perfil=$(tr -d ' \r\n' < "$GAMEDIR/perfil.txt" 2>/dev/null)
 export SDL3THRASH_MSAA=0
 case "$perfil" in
   melhorado) export SDL3THRASH_RENDER=960x720 SDL3THRASH_FXAA=1 SDL3THRASH_ANISOTROPY=2 SDL3THRASH_SMOOTH_IMAGES=1 ;;
   nitido)    export SDL3THRASH_RENDER=960x720 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
+  widescreen) unset SDL3THRASH_RENDER   # cada modo na resolução da tela: menus 960x720, corrida 1280x720
+     export NFS4SDL_WIDESCREEN=1 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
   *) perfil=fidelidade
      export SDL3THRASH_RENDER=640x480 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
 esac
 echo "perfil: $perfil"
 
 $ESUDO chmod +x "$GAMEDIR/nfs4_sdl"
+# sem -c: o gptokeyb só fecha o jogo (Start + Select); com -c mandaria teclas também, e cada toque valeria dois
 $GPTOKEYB "nfs4_sdl" &
 type pm_platform_helper >/dev/null 2>&1 && pm_platform_helper "$GAMEDIR/nfs4_sdl"
 cd "$DATA" && "$GAMEDIR/nfs4_sdl"

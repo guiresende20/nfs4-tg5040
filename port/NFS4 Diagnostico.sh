@@ -24,7 +24,7 @@ export SDL_JOYSTICK_DISABLE_UDEV=1
 export SDL3THRASH_FXAA=0 SDL3THRASH_MSAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0
 chmod +x ./render_test
 RENDER_TEST_DEVICE=1 SDL3THRASH_RENDER=640x480 ./render_test "$D/imagens" > "$D/render.txt" 2>&1; echo "saida $?" >> "$D/render.txt"
-for r in 640x480 960x720; do
+for r in 640x480 960x720 1280x720; do
   SDL3THRASH_VSYNC=0 SDL3THRASH_RENDER=$r ./render_test /tmp/nfs4-vel 300 > "$D/velocidade_$r.txt" 2>&1
 done
 SDL3THRASH_VSYNC=0 SDL3THRASH_RENDER=960x720 SDL3THRASH_FXAA=1 ./render_test /tmp/nfs4-vel 300 > "$D/velocidade_960x720_fxaa.txt" 2>&1

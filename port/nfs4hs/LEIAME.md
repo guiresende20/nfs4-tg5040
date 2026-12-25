@@ -9,7 +9,40 @@ Experimental: compilado e testado em emulação (QEMU); **ainda não testado no 
    as pastas `DATA` e `SAVEDATA` do CD, com o conteúdo do Modern Patch por cima.
 4. Abra **NFS4 High Stakes**. O registro fica em `nfs4hs/log.txt` e em `gamedata/nfs4_sdl.log`.
 
-`perfil.txt` escolhe a imagem: `fidelidade` (640x480, sem melhorias), `nitido` (960x720) ou `melhorado` (960x720 com
-FXAA e filtro). A tela mostra o jogo em 4:3, 960x720 no centro.
+## Imagem
+
+`perfil.txt` escolhe um destes:
+
+| Perfil | Corrida | Menus |
+| --- | --- | --- |
+| `fidelidade` (padrão) | 4:3, desenhada em 640x480, como o original | 640x480 |
+| `nitido` | 4:3, 960x720 | 960x720 |
+| `melhorado` | 4:3, 960x720 com FXAA e filtro | 960x720 |
+| `widescreen` | tela inteira, 1280x720, com mais visão para os lados | 960x720 |
+
+Em 4:3 o jogo fica no centro da tela, com faixas pretas nos lados. No `widescreen`, painéis e textos ficam na faixa 4:3
+central, sem deformar; a tela dividida continua em 4:3. A velocidade em 1280x720 ainda não foi medida no aparelho.
+
+## Controles
+
+| Botão | Corrida | Menus |
+| --- | --- | --- |
+| Analógico esquerdo | direção | setas |
+| R2 / L2 | acelera / freia e ré | |
+| A | olhar para trás | confirma |
+| B | freio de mão | volta |
+| X / Y | câmera / buzina e sirene | |
+| R / L | marcha acima / abaixo | |
+| Direcional | faróis (cima), olhar para os lados, faixa de pregos (baixo) | setas |
+| Analógico direito | comandos do modo policial | |
+| Select | recoloca o carro na pista | |
+| Start | pausa | volta |
+
+Para trocar as ações da corrida: **Options > Controllers** no jogo (ou **Controllers** na pausa). Escolha a linha, aperte A
+e depois o novo botão. Um botão não serve a duas ações: a que o perdeu fica vazia, e **Done** só acende quando todas têm
+um. **Reset To Defaults** volta à tabela acima.
+
+`controles.txt` troca os botões de confirmar, voltar e pausar, e junta L2 e R2 num eixo só, se preferir
+(depois de mudar os gatilhos, o jogo volta ao mapa padrão).
 
 Sair à força: Start + Select.
