@@ -8,7 +8,7 @@ if [ "$(uname -s)" = Linux ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq clang lld llvm gcc g++ cmake ninja-build pkg-config libsdl3-dev gdb python3 python3-pil xz-utils \
-    unzip xvfb libgl1-mesa-dri libegl1 libgles2 libgl1 libasound2-dev qemu-user debian-archive-keyring
+    unzip xvfb libgl1-mesa-dri libegl1 libgles2 libgl1 libasound2-dev qemu-user busybox debian-archive-keyring
   echo "setup: pacotes prontos; agora tools/device/env.sh, sdl3.sh e build.sh"; exit 0
 fi
 G=https://github.com

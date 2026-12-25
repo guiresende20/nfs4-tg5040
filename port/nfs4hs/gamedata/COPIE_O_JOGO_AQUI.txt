@@ -1,2 +1,2 @@
 Copie para esta pasta o conteudo da SUA instalacao de Need for Speed: High Stakes 4.50 com o Modern Patch
-(Data, Cars, SaveData, nfs4.ini...). Nenhum arquivo do jogo acompanha este pacote.
+(Data, SaveData, nfs4.ini...). Nenhum arquivo do jogo acompanha este pacote.

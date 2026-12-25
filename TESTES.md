@@ -13,7 +13,8 @@ na lógica e com tolerância na imagem, e conferimos **D = O** e **P = O** no qu
 ## Preparação (quando a ISO chegar)
 
 1. Instalar o jogo da ISO numa pasta própria (`jogo/`, fora do git), na versão 4.50 com o Modern Patch. **A ISO sozinha
-   não basta.** Confirmar em https://veg.by/en/projects/nfs4 se o patch já traz a 4.50 ou se ela vem antes.
+   não basta**, mas o Modern Patch já traz o `nfs4.exe` 4.50. Sem instalador: `DATA` e `SAVEDATA` do CD mais o patch, com
+   `python -I tools/make_game.py <cd> <patch> jogo/nfs4hs`.
 2. Anotar em `STATUS.md` o SHA-1 da ISO, do `nfs4.exe` e do pacote do patch. O, D e P usam **os mesmos dados**.
 3. `upstream/local.cfg` com `game_dir`; no WSL, `python3 -I tools/linux_game.py`.
 4. Partidas idênticas: `SaveData` do instantâneo `upstream/tests/headless/savedata`.
@@ -42,13 +43,14 @@ em `STATUS.md`.
 ### Camada 4: lógica
 
 ```bash
-cd upstream
-python -I tools/headless_check.py                 # D contra ref-sse
-python -I tools/headless_check.py --build x87     # o elo com o original
+bash tools/net_local.sh gravar <roteiros>           # Git Bash: referências de D com os nossos dados
+bash tools/net_local.sh conferir <roteiros>         # Git Bash: D de novo (determinismo, ou depois de uma mudança)
+bash tools/device/headless_qemu.sh --jobs 6 <roteiros>   # WSL: P contra as referências de D
 ```
 
-Para P: `HEADLESS=1 bash tools/device/build.sh` gera o mesmo modo de testes com a glibc e o SDL3 do portátil. Falta ligá-lo
-ao `headless_run.py` (`--exe`, com `~/nfs4-tg5040/qemu`). Depois do QEMU, repetir no aparelho: o QEMU não mostra erros de
+As referências do upstream não servem para a nossa cópia do jogo (`STATUS.md`, Ressalvas).
+
+Para P: `HEADLESS=1 bash tools/device/build.sh` gera o mesmo modo de testes com a glibc e o SDL3 do portátil. Depois do QEMU, repetir no aparelho: o QEMU não mostra erros de
 ordem de memória entre threads.
 
 ### Camada 5: imagem P = D

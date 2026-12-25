@@ -55,6 +55,8 @@ bash tools/device/sdl3.sh                 # WSL: SDL3 do portátil
 bash tools/device/build.sh                # WSL: jogo -> build/tg5040 (FAST=1; HEADLESS=1 -> build/tg5040-headless)
 bash tools/render_test.sh                 # WSL: OpenGL 3.3 x OpenGL ES 3.0
 bash tools/device/render_qemu.sh          # WSL: o renderer ARM64 no QEMU (depois do anterior)
+bash tools/net_local.sh gravar|conferir   # Git Bash: rede headless do Windows com os nossos dados (camada 4)
+bash tools/device/headless_qemu.sh        # WSL: a mesma rede com o binário do portátil
 bash tools/unit_tests.sh linux|tg5040     # WSL: testes unitários do upstream
 bash tools/device/pack.sh                 # WSL: build/port/nfs4hs.zip
 bash tools/device/launcher_test.sh        # WSL: ensaio dos lançadores com um PortMaster falso

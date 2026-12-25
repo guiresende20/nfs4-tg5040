@@ -17,9 +17,11 @@ echo "$(date) CFW=$CFW_NAME PLATFORM=$PLATFORM"
 
 # O cartão (FAT/exFAT) não diferencia maiúsculas; em ext4 os nomes podem variar, por isso a busca com -iname
 falta=""
-for f in Data Cars SaveData nfs4.ini; do
-  [ -n "$(find "$DATA" -maxdepth 1 -iname "$f" 2>/dev/null)" ] || falta="$falta $f"
-done
+# (só -maxdepth e -iname, que o find do BusyBox também tem)
+acha() { find "$1" -maxdepth 1 -iname "$2" 2>/dev/null | head -n 1; }
+for f in Data SaveData nfs4.ini; do [ -n "$(acha "$DATA" "$f")" ] || falta="$falta $f"; done
+dados=$(acha "$DATA" Data)
+for f in Cars Tracks; do [ -n "$dados" ] && [ -n "$(acha "$dados" "$f")" ] || falta="$falta Data/$f"; done
 if [ -n "$falta" ]; then
   echo "Faltam arquivos do jogo em $DATA:$falta (veja LEIAME.md)"
   type pm_message >/dev/null 2>&1 && pm_message "Faltam arquivos do jogo em nfs4hs/gamedata:$falta"
