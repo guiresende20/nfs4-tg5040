@@ -1,0 +1,24 @@
+{
+  "version": 4,
+  "name": "nfs4hs.zip",
+  "items": ["NFS4 High Stakes.sh", "NFS4 Diagnostico.sh", "nfs4hs/"],
+  "items_opt": [],
+  "attr": {
+    "title": "Need for Speed: High Stakes (recomp)",
+    "porter": ["NFS4 Recomp TG5040"],
+    "desc": "Need for Speed: High Stakes recompiled as a native 64-bit game (SDL3, OpenGL ES 3.0). Experimental, TrimUI Smart Pro.",
+    "desc_md": null,
+    "inst": "Requires your own installed copy of the PC game, version 4.50 with the Modern Patch, copied to ports/nfs4hs/gamedata.",
+    "inst_md": null,
+    "genres": ["racing"],
+    "image": null,
+    "rtr": false,
+    "exp": true,
+    "runtime": [],
+    "store": [],
+    "availability": "paid",
+    "reqs": [],
+    "arch": ["aarch64"],
+    "min_glibc": "2.30"
+  }
+}

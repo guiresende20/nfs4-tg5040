@@ -1,0 +1,454 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 43149e57bec1a4a375b63087ff357cb0a4981397..b51bc767d1c9b2995be59e5017939c20f7be2893 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -19,6 +19,7 @@ if(WIN32)
+ endif()
+ 
+ option(NFS4_HEADLESS "the headless mode (src/headless/headless.c)" OFF)
++option(NFS4_GLES "the video driver on OpenGL ES 3.0 instead of OpenGL 3.3 (the TrimUI Smart Pro)" OFF)
+ option(NFS4_UNIT_TESTS "the unit tests (tests/unit/unit_tests.cmake) instead of the game (spec R08c T09)" OFF)
+ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+     message(FATAL_ERROR "64 bits only since spec R09c (the i686 build: the tag i686-final)")
+@@ -173,6 +174,9 @@ add_library(nfs4_plat OBJECT src/platform/sdl_plat.c src/platform/sdl_snd.c src/
+             src/platform/sdl_posix.c src/platform/sdl_net.c src/platform/sdl_video.c
+             src/platform/sdl_texpack.c)
+ target_link_libraries(nfs4_plat PRIVATE nfs4_sdl3)
++if(NFS4_GLES)
++    target_compile_definitions(nfs4_plat PRIVATE NFS4_GLES)
++endif()
+ # the sockets: no tail jump from a wrapper to wsock32, which would put its caller (seg311...) as the caller of the
+ # import in the import audit (tools/build.sh gives Open Watcom -oc for the same reason)
+ set_source_files_properties(src/platform/sdl_net.c PROPERTIES COMPILE_OPTIONS -fno-optimize-sibling-calls)
+@@ -185,7 +189,7 @@ endif()
+ # source (the fault log is nfs4_fault.log for that reason; nfs4_sdl.log is the name of a log, whatever the exe is called).
+ if(WIN32)
+     # the resources of nfs4.exe (D27); nfs4.rc names nfs4.ico by its own folder
+-    set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_SOURCE_DIR}/src/res")
++    set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I\"${CMAKE_SOURCE_DIR}/src/res\"")   # the folder may have spaces
+     add_executable(nfs4_sdl WIN32
+         $<TARGET_OBJECTS:nfs4_core> $<TARGET_OBJECTS:nfs4_plat> $<TARGET_OBJECTS:nfs4_game> ${NFS4_SHIM_OBJ}
+         src/res/nfs4.rc)
+@@ -204,6 +208,7 @@ else()
+     add_executable(nfs4_sdl
+         $<TARGET_OBJECTS:nfs4_core> $<TARGET_OBJECTS:nfs4_plat> $<TARGET_OBJECTS:nfs4_game> ${NFS4_SHIM_OBJ})
+     target_link_options(nfs4_sdl PRIVATE -s ${NFS4_IMAGEBASE} "LINKER:-Map=${CMAKE_BINARY_DIR}/linked.map")
+-    target_link_libraries(nfs4_sdl PRIVATE nfs4_sdl3 m)
++    # pthread and dl: parts of libc only since glibc 2.34 (the TrimUI Smart Pro has an older one)
++    target_link_libraries(nfs4_sdl PRIVATE nfs4_sdl3 m pthread dl)
+ endif()
+ set_target_properties(nfs4_sdl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+diff --git a/src/include/platform/sdl_video.h b/src/include/platform/sdl_video.h
+index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..49c88fe5238f59c15ec7afbc4584f4498d70d7a1 100644
+--- a/src/include/platform/sdl_video.h
++++ b/src/include/platform/sdl_video.h
+@@ -24,6 +24,9 @@ void sdlv_tex_reload(void);
+ /* the frame the game has just drawn, before its flip, as a PNG (spec A13, --shot); 0 when it could not be written.
+    Only on the main thread, with the driver running */
+ int sdlv_save_frame(const char *path);
++#ifdef NFS4_GLES
++void sdlv_gl_attributes(void);                 /* before the window is made: the OpenGL ES 3.0 context */
++#endif
+ #ifdef NFS4_HEADLESS
+ int sdlv_save_front(const char *path);         /* the last one presented (spec A14) */
+ #endif
+diff --git a/src/platform/glcore.h b/src/platform/glcore.h
+index 3653776df05bedb2ef45a8dc71857af8832607cb..284089e27c8d221c45d49b3fd208039b15785984 100644
+--- a/src/platform/glcore.h
++++ b/src/platform/glcore.h
+@@ -86,6 +86,25 @@ typedef unsigned char GLubyte;
+ #define GL_RENDERBUFFER 0x8D41
+ #define GL_MAX_SAMPLES 0x8D57
+ 
++/* The two APIs of the driver: OpenGL 3.3 core and, with NFS4_GLES, OpenGL ES 3.0 (the PowerVR GE8300 of the TrimUI
++   Smart Pro). ES has no glClearDepth of a double, no GL_BGRA upload to GL_RGBA8 and only GL_RGBA + GL_UNSIGNED_BYTE for
++   certain in glReadPixels. The BGRA pixels go up as RGBA and the texture swaps the channels when it is sampled
++   (GL_TEXTURE_SWIZZLE_*), so what the game and the texture packs keep in memory is the same in both */
++#ifdef NFS4_GLES
++#define GL_RED 0x1903
++#define GL_BLUE 0x1905
++#define GL_TEXTURE_SWIZZLE_R 0x8E42
++#define GL_TEXTURE_SWIZZLE_B 0x8E44
++#define GLCORE_CLEARDEPTH(X) X(void, glClearDepthf, (GLfloat))
++#define glClearDepth(d) glClearDepthf((GLfloat)(d))
++#define TEX_PIXELS GL_RGBA
++#define GLSL_VERSION "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
++#else
++#define GLCORE_CLEARDEPTH(X) X(void, glClearDepth, (GLdouble))
++#define TEX_PIXELS GL_BGRA
++#define GLSL_VERSION "#version 330 core\n"
++#endif
++
+ /* X(return type, name, parameter list) */
+ #define GLCORE_FUNCS(X) \
+     X(void, glActiveTexture, (GLenum)) \
+@@ -102,7 +121,7 @@ typedef unsigned char GLubyte;
+     X(GLenum, glCheckFramebufferStatus, (GLenum)) \
+     X(void, glClear, (GLbitfield)) \
+     X(void, glClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
+-    X(void, glClearDepth, (GLdouble)) \
++    GLCORE_CLEARDEPTH(X) \
+     X(void, glColorMask, (GLboolean, GLboolean, GLboolean, GLboolean)) \
+     X(void, glCompileShader, (GLuint)) \
+     X(void, glCompressedTexImage2D, (GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) \
+diff --git a/src/platform/sdl_plat.c b/src/platform/sdl_plat.c
+index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..649f81d9f0250bb73b690ef6fe2561d42efb8120 100644
+--- a/src/platform/sdl_plat.c
++++ b/src/platform/sdl_plat.c
+@@ -378,6 +378,9 @@ void *sdlp_window_create(int fullscreen, int w, int h, const char *title)
+         if (w <= 0 || h <= 0 || cfg_int("WindowWidth", 0) > 0)
+             window_default_size(&w, &h);
+     }
++#ifdef NFS4_GLES
++    sdlv_gl_attributes();
++#endif
+     g_win = SDL_CreateWindow(title != NULL ? title : "nfs4", w, h, fl);
+     if (g_win == NULL) {
+         lg("SDL_CreateWindow(%dx%d, flags %#llx): %s", w, h, (unsigned long long)fl, SDL_GetError());
+diff --git a/src/platform/sdl_video.c b/src/platform/sdl_video.c
+index 9b973b86c326e3cca771322edb2a4145ff321b4d..d6a66dc5289f294b1b5f6aa832fa691a9fd9aa25 100644
+--- a/src/platform/sdl_video.c
++++ b/src/platform/sdl_video.c
+@@ -261,6 +261,9 @@ static int g_aniso_ok;                  /* the extension is there */
+ #endif
+ static int g_a2c = 1;                   /* [SDL] AlphaToCoverage: cut-out textures (trees, fences) by MSAA coverage */
+ static GLint u_a2c, u_mul;
++#ifdef NFS4_GLES
++static GLint u_bias;                    /* ES has no GL_TEXTURE_LOD_BIAS: the bias of texture() */
++#endif
+ static int g_fxaa = 1;                  /* FXAA: post-process anti-aliasing when presenting */
+ static GLuint g_prog_blit;
+ static GLint ub_rect, ub_uv, ub_tex;
+@@ -374,7 +377,7 @@ static void lock_toggle(int enter)
+ /* ---- GL setup ---- */
+ 
+ static const char *k_vs =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "layout(location = 0) in vec4 a_pos;\n"     /* x, y, z, rhw */
+     "layout(location = 1) in vec4 a_col;\n"     /* bytes B, G, R, A */
+     "layout(location = 2) in vec2 a_uv;\n"
+@@ -397,7 +400,7 @@ static const char *k_vs =
+     "}\n";
+ 
+ static const char *k_fs =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "in vec4 v_col;\n"
+     "in vec2 v_uv;\n"
+     "in float v_w;\n"
+@@ -410,10 +413,17 @@ static const char *k_fs =
+     "uniform int u_fog;\n"
+     "uniform float u_fogdens;\n"
+     "uniform vec3 u_fogcol;\n"
++#ifdef NFS4_GLES
++    "uniform float u_bias;\n"
++#endif
+     "out vec4 o_col;\n"
+     "void main() {\n"
+     "    vec4 c = (u_shade != 0) ? v_col : vec4(1.0);\n"
++#ifdef NFS4_GLES
++    "    if (u_textured != 0) c *= texture(u_tex, v_uv, u_bias) * vec4(u_mul, 1.0);\n"
++#else
+     "    if (u_textured != 0) c *= texture(u_tex, v_uv) * vec4(u_mul, 1.0);\n"
++#endif
+     /* the alpha becomes coverage: magnified, an edge one pixel wide; minified (mipmaps), the average as it is, so
+        that distant leaves do not vanish */
+     "    vec2 tc = v_uv * vec2(textureSize(u_tex, 0));\n"
+@@ -432,7 +442,7 @@ static const char *k_fs =
+     "}\n";
+ 
+ static const char *k_vs_present =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "out vec2 v_uv;\n"
+     "void main() {\n"
+     "    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);\n"
+@@ -442,7 +452,7 @@ static const char *k_vs_present =
+ 
+ /* present: optional FXAA (the "fast" FXAA 3.11 by Timothy Lottes, on render-size texels), then the gamma */
+ static const char *k_fs_present =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "in vec2 v_uv;\n"
+     "uniform sampler2D u_tex;\n"
+     "uniform float u_gamma;\n"
+@@ -477,7 +487,7 @@ static const char *k_fs_present =
+ 
+ /* the game's pixels (mode size) drawn scaled into a render-size FBO; alpha 0 = pixel the game did not change */
+ static const char *k_vs_blit =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "uniform vec4 u_rect;\n"                    /* NDC x0, y0, x1, y1 */
+     "uniform vec4 u_uv;\n"                      /* u0, v0, u1, v1 */
+     "out vec2 v_uv;\n"
+@@ -488,7 +498,7 @@ static const char *k_vs_blit =
+     "}\n";
+ 
+ static const char *k_fs_blit =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "in vec2 v_uv;\n"
+     "uniform sampler2D u_tex;\n"
+     "out vec4 o_col;\n"
+@@ -500,7 +510,7 @@ static const char *k_fs_blit =
+ 
+ /* a tiled image put together at the mode's size, scaled up: bilinear with premultiplied alpha, inside its box */
+ static const char *k_fs_img =
+-    "#version 330 core\n"
++    GLSL_VERSION
+     "in vec2 v_uv;\n"                          /* game pixels */
+     "uniform sampler2D u_tex;\n"
+     "uniform vec4 u_box;\n"                    /* first and last pixel */
+@@ -587,6 +597,9 @@ static int gl_setup(void)
+     u_mul = glGetUniformLocation(g_prog, "u_mul");
+     u_aref = glGetUniformLocation(g_prog, "u_aref");
+     u_a2c = glGetUniformLocation(g_prog, "u_a2c");
++#ifdef NFS4_GLES
++    u_bias = glGetUniformLocation(g_prog, "u_bias");
++#endif
+     u_fog = glGetUniformLocation(g_prog, "u_fog");
+     u_fogdens = glGetUniformLocation(g_prog, "u_fogdens");
+     u_fogcol = glGetUniformLocation(g_prog, "u_fogcol");
+@@ -613,6 +626,44 @@ static int gl_setup(void)
+     return 1;
+ }
+ 
++#ifdef NFS4_GLES
++/* the bound texture holds BGRA bytes sent as RGBA: red and blue change places when it is sampled. Not for a texture that
++   is also drawn to (g_stex): the swap does not hold for a draw */
++static void tex_swizzle(void)
++{
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
++}
++#endif
++
++/* the 565 pixels of the bound read framebuffer. ES gives them only as RGBA bytes: to the nearest, as GL converts */
++static void read_565(int x, int y, int w, int h, unsigned short *dst)
++{
++#ifdef NFS4_GLES
++    static unsigned char *buf;
++    static size_t cap;
++    size_t i, n = (size_t)w * h;
++
++    if (n > cap) {
++        free(buf);
++        buf = malloc(n * 4);
++        cap = buf ? n : 0;
++    }
++    if (buf == NULL) {
++        memset(dst, 0, n * 2);
++        return;
++    }
++    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf);
++    for (i = 0; i < n; i++) {
++        const unsigned char *p = buf + i * 4;
++        dst[i] = (unsigned short)(((p[0] * 31u + 127) / 255) << 11 | ((p[1] * 63u + 127) / 255) << 5
++                                  | (p[2] * 31u + 127) / 255);
++    }
++#else
++    glReadPixels(x, y, w, h, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, dst);
++#endif
++}
++
+ /* ---- framebuffers ---- */
+ 
+ static void bind_target(void)
+@@ -673,10 +724,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+         for (c = 0; c < w; c++) {
+             unsigned v = px[(size_t)r * pitch + c];
+             unsigned a = (orig == NULL || orig[(size_t)r * pitch + c] != v) ? 0xff000000u : 0;
++#ifdef NFS4_GLES                       /* R, G, B, A: g_stex is drawn to as well, no swizzle */
++            g_wbuf[(size_t)r * w + c] = a | (x5(v & 0x1f) << 16) | (x6((v >> 5) & 0x3f) << 8) | x5(v >> 11);
++#else
+             g_wbuf[(size_t)r * w + c] = a | (x5(v >> 11) << 16) | (x6((v >> 5) & 0x3f) << 8) | x5(v & 0x1f);
++#endif
+         }
+     glBindTexture(GL_TEXTURE_2D, g_stex);
+-    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_BGRA, GL_UNSIGNED_BYTE, g_wbuf);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, TEX_PIXELS, GL_UNSIGNED_BYTE, g_wbuf);
+     glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[i]);
+     glViewport(0, 0, g_RW, g_RH);
+     glDisable(GL_SCISSOR_TEST);
+@@ -732,7 +787,7 @@ static void render_size(int w, int h)
+ static void color_tex(GLuint t, int w, int h, GLint filt)
+ {
+     glBindTexture(GL_TEXTURE_2D, t);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
++    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE, NULL);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+@@ -926,13 +981,17 @@ static void hd_upload(THd *d, const TpImage *img)
+     glBindTexture(GL_TEXTURE_2D, d->id);
+     for (i = 0; i < img->nlevels; i++) {
+         if (img->fmt == TP_BGRA)
+-            glTexImage2D(GL_TEXTURE_2D, i, GL_RGBA8, img->level[i].w, img->level[i].h, 0, GL_BGRA, GL_UNSIGNED_BYTE,
++            glTexImage2D(GL_TEXTURE_2D, i, GL_RGBA8, img->level[i].w, img->level[i].h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE,
+                          img->level[i].px);
+         else                            /* GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, _DXT5_EXT, GL_COMPRESSED_RGBA_BPTC_UNORM */
+             glCompressedTexImage2D(GL_TEXTURE_2D, i, img->fmt == TP_BC1 ? 0x83F1 : img->fmt == TP_BC3 ? 0x83F3 : 0x8E8C,
+                                    img->level[i].w, img->level[i].h, 0, (GLsizei)img->level[i].size, img->level[i].px);
+     }
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, img->nlevels - 1);
++#ifdef NFS4_GLES
++    if (img->fmt == TP_BGRA)
++        tex_swizzle();
++#endif
+     d->bytes = img->bytes;
+     d->state = HD_READY;
+     g_hdbytes += d->bytes;
+@@ -1037,7 +1096,9 @@ static void hd_keys(void)
+     g_hdbytes = 0;
+     g_hdfull = 0;
+     hd_open();
++#ifndef NFS4_GLES                      /* ES: apply_state sets the uniform every time */
+     glSamplerParameterf(g_sampler, GL_TEXTURE_LOD_BIAS, 0.0f);  /* without packs, nothing sets it again */
++#endif
+     for (i = 0; i < g_ntex; i++) {
+         g_tex[i].hd = NULL;
+         if (g_hdpacks && g_tex[i].uploads != 0)
+@@ -1080,8 +1141,12 @@ static void apply_state(void)
+     if (g_aniso_ok)
+         glSamplerParameteri(g_sampler, GL_MAX_ANISO_TEX, mip ? g_aniso : 1);
+     glSamplerParameteri(g_sampler, GL_TEXTURE_MAG_FILTER, blocks ? GL_NEAREST : filt);
++#ifdef NFS4_GLES
++    glUniform1f(u_bias, hd != NULL ? hd->e->lodbias : 0.0f);
++#else
+     if (g_hdpacks)
+         glSamplerParameterf(g_sampler, GL_TEXTURE_LOD_BIAS, hd != NULL ? hd->e->lodbias : 0.0f);
++#endif
+     glUniform1i(u_a2c, a2c);
+     if (a2c)
+         glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+@@ -1285,10 +1350,11 @@ static int save_buffer(int phys, const char *path)
+         return 0;
+     resolve(phys);
+     glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(phys));
+-    glReadPixels(0, 0, g_RW, g_RH, GL_BGRA, GL_UNSIGNED_BYTE, px);
++    glReadPixels(0, 0, g_RW, g_RH, TEX_PIXELS, GL_UNSIGNED_BYTE, px);
+     for (i = 0; i < g_RW * g_RH; i++)
+         px[i * 4 + 3] = 0xff;
+-    s = SDL_CreateSurfaceFrom(g_RW, g_RH, SDL_PIXELFORMAT_ARGB8888, px, g_RW * 4);
++    s = SDL_CreateSurfaceFrom(g_RW, g_RH, TEX_PIXELS == GL_RGBA ? SDL_PIXELFORMAT_ABGR8888 : SDL_PIXELFORMAT_ARGB8888,
++                              px, g_RW * 4);
+     if (s != NULL) {
+         ok = SDL_SavePNG(s, path);
+         if (!ok)
+@@ -1441,6 +1507,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
+     return 0;
+ }
+ 
++#ifdef NFS4_GLES
++/* the context asked for, before SDL_CreateWindow: with EGL the window's surface takes its configuration from them */
++void sdlv_gl_attributes(void)
++{
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++    /* a linear surface: ES has no GL_FRAMEBUFFER_SRGB switch, and on an sRGB one every pixel of present() would be
++       converted (a washed-out picture) */
++    SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
++    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
++    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
++    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
++}
++#endif
++
+ /* ---- exports ---- */
+ 
+ static void setup_about(void)
+@@ -1556,12 +1638,14 @@ EXPORT int __stdcall THRASH_init(void)
+     fail("builtin: not in the x87 build of x86-64 (use the null driver, or the build with SSE)");
+     return 0;
+ #endif
++#ifndef NFS4_GLES                      /* ES: before the window (sdlv_gl_attributes) */
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
++#endif
+     g_ctx = SDL_GL_CreateContext(g_win);
+     if (g_ctx == NULL) {
+         fail("SDL_GL_CreateContext: %s", SDL_GetError());
+@@ -1625,13 +1709,16 @@ static GLuint tex_new(int w, int h)
+ 
+     glGenTextures(1, &id);
+     glBindTexture(GL_TEXTURE_2D, id);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
++    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE, NULL);
+     while (g_aniso > 0 && (w > 1 || h > 1)) {
+         w = w > 1 ? w / 2 : 1;
+         h = h > 1 ? h / 2 : 1;
+-        glTexImage2D(GL_TEXTURE_2D, ++lv, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
++        glTexImage2D(GL_TEXTURE_2D, ++lv, GL_RGBA8, w, h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE, NULL);
+     }
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, lv);
++#ifdef NFS4_GLES
++    tex_swizzle();
++#endif
+     return id;
+ }
+ 
+@@ -1674,12 +1761,12 @@ static void tex_upload(GLuint id, int w, int h)
+     int lv = 0;
+ 
+     glBindTexture(GL_TEXTURE_2D, id);
+-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, g_conv);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, TEX_PIXELS, GL_UNSIGNED_BYTE, g_conv);
+     while (g_aniso > 0 && (w > 1 || h > 1)) {
+         tp_mip_half(g_conv, g_conv, w, h);
+         w = w > 1 ? w / 2 : 1;
+         h = h > 1 ? h / 2 : 1;
+-        glTexSubImage2D(GL_TEXTURE_2D, ++lv, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, g_conv);
++        glTexSubImage2D(GL_TEXTURE_2D, ++lv, 0, 0, w, h, TEX_PIXELS, GL_UNSIGNED_BYTE, g_conv);
+     }
+ }
+ 
+@@ -2026,7 +2113,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
+     flush();
+     lock_toggle(1);
+     read_game(g_phys[w], 0, 0, g_W, g_H);
+-    glReadPixels(0, 0, g_W, g_H, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, g_lockbuf[w]);
++    read_565(0, 0, g_W, g_H, g_lockbuf[w]);
+     memcpy(g_lockorig[w], g_lockbuf[w], (size_t)g_W * g_H * 2);
+     bind_target();
+     g_locked = w;
+@@ -2070,7 +2157,7 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+     flush();
+     lock_toggle(1);
+     read_game(g_phys[win], x, y, w, h);
+-    glReadPixels(x, y, w, h, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, buf);
++    read_565(x, y, w, h, buf);
+     bind_target();
+     lock_toggle(0);
+     {
+diff --git a/tests/unit/unit_tests.cmake b/tests/unit/unit_tests.cmake
+index 92dddce0370b9ca3cd039950ad46209254ddce16..90bced837a1e98afc3e7561b581d055553876b15 100644
+--- a/tests/unit/unit_tests.cmake
++++ b/tests/unit/unit_tests.cmake
+@@ -11,7 +11,7 @@ if(WIN32)
+         LINKER:--disable-nxcompat LINKER:--no-insert-timestamp)
+ else()
+     set(NFS4_GAMELINK -s ${NFS4_IMAGEBASE})       # Linux (spec R10a D18)
+-    link_libraries(m)                             # the math library of the system (floor, ceil...)
++    link_libraries(m pthread dl)                             # the math library of the system (floor, ceil...)
+ endif()
+ 
+ function(nfs4_test name dir)
+diff --git a/tools/build.sh b/tools/build.sh
+index 652615f3906bef42e970f7ac7f2299397ad374b3..ff19ec77f1771500d2f0b7fe532f88c75b57ac08 100644
+--- a/tools/build.sh
++++ b/tools/build.sh
+@@ -87,7 +87,7 @@ $NFS4_PY -I tools/static_noasm_check.py $OUT/linked.map
+ $NFS4_PY -I tools/lp64_check.py
+ # the game calls its own C library functions, not the system's (spec A06 D10)
+ $NFS4_PY -I tools/libc_check.py
+-EXE="$($NFS4_PY -I tools/localcfg.py game_dir 2>/dev/null)/nfs4.exe"     # game_dir of local.cfg; skipped without it
++EXE="$($NFS4_PY -I tools/localcfg.py game_dir 2>/dev/null || true)/nfs4.exe"     # game_dir of local.cfg; skipped without it
+ if [ "$(uname -s)" != Linux ] && [ -f "$EXE" ]; then $NFS4_PY -I tools/gen_rsrc.py check $OUT/nfs4_sdl.exe; fi
+ # the x87 build (spec R09b D18): no call with a float by value that leaves it but through the SSE shim
+ if [ -n "$X87" ]; then $NFS4_PY -I tools/x87_scan.py $OUT

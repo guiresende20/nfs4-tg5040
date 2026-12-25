@@ -1,0 +1,21 @@
+# código do jogo (clonado por tools/upstream.sh), toolchains e saídas
+/upstream/
+/ext/
+/build/
+# arquivos comerciais do jogo: nunca no git
+[Ii][Ss][Oo]/
+/jogo/
+*.iso
+*.bin
+*.cue
+*.mdf
+*.nrg
+*.viv
+*.fsh
+port/nfs4hs/gamedata/*
+!port/nfs4hs/gamedata/COPIE_O_JOGO_AQUI.txt
+# local
+local.cfg
+.claude/settings.local.json
+__pycache__/
+*.pyc
