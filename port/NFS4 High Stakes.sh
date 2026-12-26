@@ -51,7 +51,7 @@ v=$(opcao pausa);     export NFS4SDL_PADPAUSE="${v:-start}"
 case "$(opcao gatilhos)" in eixo) export NFS4SDL_PADTRIGGERS=0 ;; *) export NFS4SDL_PADTRIGGERS=1 ;; esac
 echo "controles: confirmar=$NFS4SDL_PADCONFIRM voltar=$NFS4SDL_PADBACK pausa=$NFS4SDL_PADPAUSE gatilhos=$NFS4SDL_PADTRIGGERS"
 
-# corrida em tela inteira. A resolução dela, 853x480 ou 1280x720, se escolhe no jogo, em Options > Graphics; aqui vai a
+# corrida em tela inteira. A resolução dela, 1280x720 (padrão) ou 853x480, se escolhe no jogo, em Options > Graphics; aqui vai a
 # menor (em 16:9 a altura manda) e a dos menus
 export NFS4SDL_WIDESCREEN=1 SDL3THRASH_RENDER=640x480
 export SDL3THRASH_MSAA=0 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0

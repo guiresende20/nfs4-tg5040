@@ -15,8 +15,8 @@ Experimental. Testado num Smart Pro com SpruceOS 4.7.0.
 A corrida ocupa a tela inteira, com mais visão para os lados. A resolução se escolhe no jogo, em **Options > Graphics**, e
 vale a partir da próxima corrida:
 
-- **853 x 480** (padrão): a mais leve, perto de 60 quadros por segundo no Smart Pro.
-- **1280 x 720**: a resolução da tela, mais nítida e mais pesada.
+- **1280 x 720** (padrão): a resolução da tela, perto de 60 quadros por segundo no Smart Pro.
+- **853 x 480**: menos nítida e mais leve.
 
 Painéis e textos ficam na faixa 4:3 central, sem deformar. Os menus (640x480) e a tela dividida ficam em 4:3, com faixas
 pretas nos lados.

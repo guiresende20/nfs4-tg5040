@@ -40,7 +40,7 @@ index 43149e57bec1a4a375b63087ff357cb0a4981397..a0ed41c8c9e209a80fa73b3097c46b0b
  endif()
  set_target_properties(nfs4_sdl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 diff --git a/src/game/core/seg129_main.c b/src/game/core/seg129_main.c
-index fda54f05024b06f2929663fcdf0a4ccebca248e2..1ff4d53afeb065ddc13274473664b7c7689a5742 100644
+index fda54f05024b06f2929663fcdf0a4ccebca248e2..4ddf1d2f76adbb32bebcf2fe5d802dd8cc5540b8 100644
 --- a/src/game/core/seg129_main.c
 +++ b/src/game/core/seg129_main.c
 @@ -5,6 +5,9 @@
@@ -58,7 +58,7 @@ index fda54f05024b06f2929663fcdf0a4ccebca248e2..1ff4d53afeb065ddc13274473664b7c7
      render_setstate(0xd, 1);
      DAT_005bef98 = gfxopt_get_current_mode_id();
 +#ifdef NFS4_GLES
-+    sdlv_native(sdlp_widescreen() && DAT_007c3d20 == 1);
++    sdlv_native(sdlp_widescreen() && DAT_007c3d20 == 0);
 +    if (g_conntype != 1 && sdlp_widescreen())
 +        DAT_005bef98 = screen_find_wide_mode(DAT_005bef98);
 +#endif
@@ -105,7 +105,7 @@ index 5cdedcc8ef91e1eb0fa7d6d19a9f9b64c24ed223..bcd0e3db0c15e308de3c9349fd3b8a1b
          return a;
      case 3:
 diff --git a/src/game/frontend/seg076_gfxopt.c b/src/game/frontend/seg076_gfxopt.c
-index 5a40cf9422f9a7879a4a8418accb4f9de1b3dd30..7494f4ff53eee23595d5bebd9094f325698d2088 100644
+index 5a40cf9422f9a7879a4a8418accb4f9de1b3dd30..35c02f9c5303483fcc1ee52bc4283f644573a35d 100644
 --- a/src/game/frontend/seg076_gfxopt.c
 +++ b/src/game/frontend/seg076_gfxopt.c
 @@ -2,6 +2,9 @@
@@ -125,11 +125,11 @@ index 5a40cf9422f9a7879a4a8418accb4f9de1b3dd30..7494f4ff53eee23595d5bebd9094f325
 +#ifdef NFS4_GLES
 +    if (sdlp_widescreen()) {
 +        /* the race is always in the 16:9 mode: the list is the size it is drawn at. The ids are the 4:3 modes of the
-+           split screen */
-+        gfxopt_add_mode_cb(screen_find_video_mode(640, 0x10), 853, 480, 0x10, 1);
++           split screen. Entry 0, the size of the screen, is the default */
 +        gfxopt_add_mode_cb(screen_find_video_mode(800, 0x10), 1280, 720, 0x10, 1);
-+        strcpy((char *)&g_mode_rec(0)[5], "853 x 480");
-+        strcpy((char *)&g_mode_rec(1)[5], "1280 x 720");
++        gfxopt_add_mode_cb(screen_find_video_mode(640, 0x10), 853, 480, 0x10, 1);
++        strcpy((char *)&g_mode_rec(0)[5], "1280 x 720");
++        strcpy((char *)&g_mode_rec(1)[5], "853 x 480");
 +        return;
 +    }
 +#endif
@@ -142,7 +142,7 @@ index 5a40cf9422f9a7879a4a8418accb4f9de1b3dd30..7494f4ff53eee23595d5bebd9094f325
      gfxopt_enum_modes();
 +#ifdef NFS4_GLES
 +    if (sdlp_widescreen())              /* the id is of the 4:3 mode nearest to the saved width */
-+        id = g_mode_rec(g_sel_w == 1280)[0];
++        id = g_mode_rec(g_sel_w == 853)[0];
 +#endif
      for (i = 0; i < DAT_00727524; i++) {
          if (g_mode_rec(i)[0] == id) {
