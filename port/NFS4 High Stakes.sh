@@ -82,5 +82,5 @@ for i in 2 1; do [ -f "nfs4_sdl_$i.log" ] && mv -f "nfs4_sdl_$i.log" "nfs4_sdl_$
 trap 'echo "encerrado pelo sistema"' TERM
 "$GAMEDIR/nfs4_sdl"
 echo "saida $?"
-[ -n "$MOTOR" ] && echo 0 > "$MOTOR"   # se o jogo morrer com o motor ligado
+[ -n "$MOTOR" ] && printf 0 > "$MOTOR"   # se o jogo morrer com o motor ligado; o pino recusa a quebra de linha do echo
 type pm_finish >/dev/null 2>&1 && pm_finish
