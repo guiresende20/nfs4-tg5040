@@ -1,6 +1,6 @@
 # STATUS.md
 
-Atualizado em 2026-12-25 (Claude Code). Upstream fixado em `80c74da`; patch `4960c45f113c96c3...` (SHA-256).
+Atualizado em 2026-12-25 (Antigravity). Upstream fixado em `80c74da`; patch `cb6169dddfb4e016...` (SHA-256).
 
 ## Resumo
 
@@ -39,7 +39,8 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 | **No aparelho, 1ª versão** (2026-12-25, spruce 4.7.0, registros lidos do cartão) | jogo abre, corre e sai com código 0; som ALSA; vídeo PowerVR (`OpenGL ES 3.2 build 1.19@6345021`); 565 exato; controle `045e:028e`, L2/R2 como eixos. Corrida (modo 1024x768, desenhada em 640x480): 860 quadros em 22,6 s, 38/s. `render_test`: 10,3 quadros/s em 640x480, 4,7 em 960x720, 3,6 em 1280x720 |
 | **No aparelho, 2ª versão** | widescreen em tela inteira (relato do usuário), cerca de 15 quadros/s na corrida (relato). O registro só tem menus: 8 quadros/s com 243 lotes, 120 ms fora do `present`, contra uns 50 na 1ª versão. Causa: `glMapBufferRange` por lote, confirmada na 3ª versão. Compilar os 32 shaders leva 595 ms |
 | **No aparelho, 3ª versão** (perfil `widescreen`, 853x480) | menus a 54-59 quadros/s; corrida entre 36 e 57. Por lote: 108 us com um buffer cada, 422 us no ring. O limite é o driver na CPU: `vertices` 6 a 10 ms e `draw` 4 a 7 ms por quadro; `present` só 2 ms, a GPU não segura. A 4ª versão ataca isso (fila de lotes, abaixo). Nenhuma `captura_menu`: o jogo não desenhou 3D com profundidade nos menus dessa sessão |
-| Fila de lotes (4ª versão): um envio de vértices por quadro, em vez de uns 270; mesma ordem de desenho | 276 de 276 quadros reais idênticos com e sem ela (`SDL3THRASH_QUEUE=0` desliga), em 6 roteiros, no PC. **Ganho no aparelho ainda não medido**: ver `vertices:` e `frames:` em `nfs4_sdl.log` |
+| Fila de lotes (4ª versão): um envio de vértices por quadro, em vez de uns 270; mesma ordem de desenho | 276 de 276 quadros reais idênticos com e sem ela (`SDL3THRASH_QUEUE=0` desliga), em 6 roteiros, no PC. **No aparelho**: corrida em 853x480 a 59.8 quadros/s em média, mínimo de 57.2 por trecho de 5 s, no limite de 60 da tela; por lote 21,8 us contra 105,8. `vertices` caiu de 7,6 para 1.1 ms e `draw` de 5,7 para 2.7 |
+| Otimização de CPU no build ARM64 (`build.sh` e `sdl3.sh`): `-O3`, `-flto=thin`, `-mcpu=cortex-a53+nocrc`, `--fix-cortex-a53-843419` (mantendo `-ffp-contract=off`) | `headless_qemu.sh`: 21 de 21 roteiros bit-idênticos (canais M, C, R, A, F); `unit_tests.sh tg5040`: 8/8; `render_test.sh`: 55/55 dif 0; `render_qemu.sh`: 11/11; `driver_audit.sh`: 69/69; `launcher_test.sh`: 17/17; `elfcheck.sh`: glibc ≤ 2.30; pacote `build/port/nfs4hs.zip` pronto. **Ganho de FPS ainda não medido no aparelho** |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
 ## Ressalvas conhecidas
