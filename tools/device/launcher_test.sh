@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ensaia os lançadores fora do aparelho, com um PortMaster falso e programas falsos no lugar dos ARM64: sem dados (deve
-# recusar), com dados, nos quatro perfis, e o diagnóstico. Uso (WSL): bash tools/device/launcher_test.sh
+# recusar), com dados, e o diagnóstico. Uso (WSL): bash tools/device/launcher_test.sh
 cd "$(dirname "$0")/../.."; Z=$PWD/build/port/nfs4hs.zip; T=$(mktemp -d); rc=0
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/x/PortMaster" "$T/roms/ports"
@@ -23,8 +23,7 @@ grep -q RODOU "$G/log.txt" && { echo "FALHA abriu sem dados"; rc=1; }
 mkdir -p "$G/gamedata/DATA/TRACKS" "$G/gamedata/SAVEDATA"; touch "$G/gamedata/nfs4.ini"
 bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "jogo incompleto: diz o que falta" "gamedata: Data/Cars " "$G/log.txt"
 mkdir "$G/gamedata/DATA/CARS"
-for p in "fidelidade 640x480 fxaa=0 wide=0" "nitido 960x720 fxaa=0 wide=0" "melhorado 960x720 fxaa=1 wide=0" "widescreen 640x480 fxaa=0 wide=1" "widescreen_rapido 480x360 fxaa=0 wide=1" "widescreen_nitido auto fxaa=0 wide=1"; do set -- $p; printf '%s\r\n' $1 > "$G/perfil.txt"
-  bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "perfil $1" "RODOU em $G/gamedata render=${2#auto} $3 $4 driver=tg5040 mapa=mapa-falso lib=$G/libs.aarch64" "$G/log.txt"; done
+bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "corrida em tela inteira" "RODOU em $G/gamedata render=640x480 fxaa=0 wide=1 driver=tg5040 mapa=mapa-falso lib=$G/libs.aarch64" "$G/log.txt"
 ok "controles: padrao" "confirmar=a voltar=b pausa=start gatilhos=1" "$G/log.txt"
 printf "# x\r\nconfirmar = B\r\nvoltar=a\r\ngatilhos = eixo\r\n" > "$G/controles.txt"
 bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "controles: trocados" "confirmar=b voltar=a pausa=start gatilhos=0" "$G/log.txt"

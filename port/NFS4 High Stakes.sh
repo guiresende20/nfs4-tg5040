@@ -51,24 +51,10 @@ v=$(opcao pausa);     export NFS4SDL_PADPAUSE="${v:-start}"
 case "$(opcao gatilhos)" in eixo) export NFS4SDL_PADTRIGGERS=0 ;; *) export NFS4SDL_PADTRIGGERS=1 ;; esac
 echo "controles: confirmar=$NFS4SDL_PADCONFIRM voltar=$NFS4SDL_PADBACK pausa=$NFS4SDL_PADPAUSE gatilhos=$NFS4SDL_PADTRIGGERS"
 
-# perfil.txt: fidelidade (padrão, 640x480 como o original), nitido, melhorado, widescreen (corrida em 853x480),
-# widescreen_rapido (640x360) ou widescreen_nitido (1280x720)
-export NFS4SDL_WIDESCREEN=0
-perfil=$(tr -d ' \r\n' < "$GAMEDIR/perfil.txt" 2>/dev/null)
-export SDL3THRASH_MSAA=0
-case "$perfil" in
-  melhorado) export SDL3THRASH_RENDER=960x720 SDL3THRASH_FXAA=1 SDL3THRASH_ANISOTROPY=2 SDL3THRASH_SMOOTH_IMAGES=1 ;;
-  nitido)    export SDL3THRASH_RENDER=960x720 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
-  widescreen) export SDL3THRASH_RENDER=640x480   # em 16:9 a altura manda: a corrida sai em 853x480
-     export NFS4SDL_WIDESCREEN=1 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
-  widescreen_rapido) export SDL3THRASH_RENDER=480x360   # corrida em 640x360
-     export NFS4SDL_WIDESCREEN=1 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
-  widescreen_nitido) unset SDL3THRASH_RENDER   # cada modo na resolução da tela: menus 960x720, corrida 1280x720
-     export NFS4SDL_WIDESCREEN=1 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
-  *) perfil=fidelidade
-     export SDL3THRASH_RENDER=640x480 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0 ;;
-esac
-echo "perfil: $perfil"
+# corrida em tela inteira. A resolução dela, 853x480 ou 1280x720, se escolhe no jogo, em Options > Graphics; aqui vai a
+# menor (em 16:9 a altura manda) e a dos menus
+export NFS4SDL_WIDESCREEN=1 SDL3THRASH_RENDER=640x480
+export SDL3THRASH_MSAA=0 SDL3THRASH_FXAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SMOOTH_IMAGES=0
 
 $ESUDO chmod +x "$GAMEDIR/nfs4_sdl"
 # sem -c: o gptokeyb só fecha o jogo (Start + Select); com -c mandaria teclas também, e cada toque valeria dois

@@ -31,10 +31,8 @@ export SDL3THRASH_FXAA=0 SDL3THRASH_MSAA=0 SDL3THRASH_ANISOTROPY=0 SDL3THRASH_SM
 chmod +x ./render_test
 RENDER_TEST_DEVICE=1 SDL3THRASH_RENDER=640x480 ./render_test "$D/imagens" > "$D/render.txt" 2>&1; echo "saida $?" >> "$D/render.txt"
 n=1
-for r in 640x480 854x480 960x720 1280x720; do
-  RENDER_TEST_ETAPA="$n/5" SDL3THRASH_VSYNC=0 SDL3THRASH_RENDER=$r ./render_test /tmp/nfs4-vel 300 > "$D/velocidade_$r.txt" 2>&1
+for r in 854x480 1280x720; do   # as duas resoluções da corrida
+  RENDER_TEST_ETAPA="$n/2" SDL3THRASH_VSYNC=0 SDL3THRASH_RENDER=$r ./render_test /tmp/nfs4-vel 300 > "$D/velocidade_$r.txt" 2>&1
   n=$((n + 1))
 done
-# o mesmo primeiro teste, com o buffer circular de vértices (desligado no jogo: foi lento neste driver)
-RENDER_TEST_ETAPA="5/5" SDL3THRASH_VBO_RING=1 SDL3THRASH_VSYNC=0 SDL3THRASH_RENDER=640x480 ./render_test /tmp/nfs4-vel 300 > "$D/velocidade_640x480_com_ring.txt" 2>&1
 rm -rf /tmp/nfs4-vel; sync

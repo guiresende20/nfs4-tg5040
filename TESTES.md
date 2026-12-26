@@ -85,7 +85,7 @@ filtro da placa são esperadas em O. Registre-as com captura e causa.
 ### Camada 7: tempo, som, entrada
 
 - **Tempo de jogo:** 60 s no cronômetro do jogo contra relógio externo: diferença até 0,5% em O, D e P.
-- **Quadros em P:** média, 1% piores e duração, no perfil de fidelidade, em Hills com 7 oponentes, noite e chuva. Meta
+- **Quadros em P:** média, 1% piores e duração, em 853x480 e em 1280x720, em Hills com 7 oponentes, noite e chuva. Meta
   inicial: média de 30 ou mais, sem queda abaixo de 25. A simulação não pode desacelerar quando o quadro cai.
 - **Som:** 10 min sem falhas; em D x P, o canal A da camada 4 é idêntico.
 - **Entrada:** todos os botões e analógicos do diagnóstico; navegar no menu, acelerar, frear, marcha, câmera, pausa,

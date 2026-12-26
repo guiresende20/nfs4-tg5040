@@ -1,6 +1,6 @@
 # STATUS.md
 
-Atualizado em 2026-12-25 (Antigravity). Upstream fixado em `80c74da`; patch `cb6169dddfb4e016...` (SHA-256).
+Atualizado em 2026-12-25 (Antigravity). Upstream fixado em `80c74da`; patch `0256fe232c464e99...` (SHA-256).
 
 ## Resumo
 
@@ -27,7 +27,7 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 | Renderer ARM64 com o SDL3 do portátil, no QEMU | 10 de 10; diferença máxima de 2/255 (versões distintas do Mesa) |
 | Testes unitários do upstream | 8 de 8 em Linux x86-64 e 8 de 8 em ARM64 (QEMU) |
 | Backend `tg5040` registrado no SDL3 do pacote | no QEMU ele responde "cannot open /dev/fb0" |
-| Lançadores e diagnóstico | `launcher_test.sh`: 17 de 17, com PortMaster falso e os utilitários do BusyBox |
+| Lançadores e diagnóstico | `launcher_test.sh`: 12 de 12 (saíram os 6 perfis, entrou 1 teste), com PortMaster falso e os utilitários do BusyBox |
 | Lógica portátil = desktop, dados reais (refeito com controles e widescreen no código) | canais M, C, R, A, F idênticos em 21 de 21 roteiros, no QEMU (`tools/device/headless_qemu.sh`) |
 | O desktop é determinístico com os nossos dados | `tools/net_local.sh conferir`: 21 de 21 |
 | ARM64 headless com relógio real | 1000 ticks de corrida em cerca de 17 s no QEMU, sem desenhar |
@@ -40,7 +40,8 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 | **No aparelho, 2ª versão** | widescreen em tela inteira (relato do usuário), cerca de 15 quadros/s na corrida (relato). O registro só tem menus: 8 quadros/s com 243 lotes, 120 ms fora do `present`, contra uns 50 na 1ª versão. Causa: `glMapBufferRange` por lote, confirmada na 3ª versão. Compilar os 32 shaders leva 595 ms |
 | **No aparelho, 3ª versão** (perfil `widescreen`, 853x480) | menus a 54-59 quadros/s; corrida entre 36 e 57. Por lote: 108 us com um buffer cada, 422 us no ring. O limite é o driver na CPU: `vertices` 6 a 10 ms e `draw` 4 a 7 ms por quadro; `present` só 2 ms, a GPU não segura. A 4ª versão ataca isso (fila de lotes, abaixo). Nenhuma `captura_menu`: o jogo não desenhou 3D com profundidade nos menus dessa sessão |
 | Fila de lotes (4ª versão): um envio de vértices por quadro, em vez de uns 270; mesma ordem de desenho | 276 de 276 quadros reais idênticos com e sem ela (`SDL3THRASH_QUEUE=0` desliga), em 6 roteiros, no PC. **No aparelho**: corrida em 853x480 a 59.8 quadros/s em média, mínimo de 57.2 por trecho de 5 s, no limite de 60 da tela; por lote 21,8 us contra 105,8. `vertices` caiu de 7,6 para 1.1 ms e `draw` de 5,7 para 2.7 |
-| Otimização de CPU no build ARM64 (`build.sh` e `sdl3.sh`): `-O3`, `-flto=thin`, `-mcpu=cortex-a53+nocrc`, `--fix-cortex-a53-843419` (mantendo `-ffp-contract=off`) | `headless_qemu.sh`: 21 de 21 roteiros bit-idênticos (canais M, C, R, A, F); `unit_tests.sh tg5040`: 8/8; `render_test.sh`: 55/55 dif 0; `render_qemu.sh`: 11/11; `driver_audit.sh`: 69/69; `launcher_test.sh`: 17/17; `elfcheck.sh`: glibc ≤ 2.30; pacote `build/port/nfs4hs.zip` pronto. **Ganho de FPS ainda não medido no aparelho** |
+| Otimização de CPU no build ARM64 (`build.sh` e `sdl3.sh`): `-O3`, `-flto=thin`, `-mcpu=cortex-a53+nocrc`, `--fix-cortex-a53-843419` (mantendo `-ffp-contract=off`) | `headless_qemu.sh`: 21 de 21 roteiros bit-idênticos (canais M, C, R, A, F); `unit_tests.sh tg5040`: 8/8; `render_test.sh`: 55/55 dif 0; `render_qemu.sh`: 11/11; `driver_audit.sh`: 69/69; `launcher_test.sh`: 17/17; `elfcheck.sh`: glibc ≤ 2.30; pacote `build/port/nfs4hs.zip` pronto. A 4ª versão, medida no aparelho, já foi compilada assim: o ganho dela não separa a fila destas opções |
+| Resolução no jogo (Options > Graphics > Screen Size): 853 x 480 ou 1280 x 720 | no PC, com dados reais: a corrida sai em 853x480 por padrão e em 1280x720 depois da troca, e a escolha continua ao reabrir. **Não testado no aparelho**; velocidade em 1280x720 desconhecida |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
 ## Ressalvas conhecidas
@@ -92,7 +93,7 @@ executado a partir do CD.
 
 1. **Usuário:** levar `build/port/nfs4hs.zip` ao portátil, rodar **NFS4 Diagnostico** e trazer `nfs4hs/diagnostico/`.
 2. **Usuário:** copiar o conteúdo de `jogo/nfs4hs` (530 MB) para `nfs4hs/gamedata/`, abrir **NFS4 High Stakes** e trazer
-   `nfs4hs/log.txt` e `gamedata/nfs4_sdl.log`. Medir os quadros no perfil `fidelidade`.
+   `nfs4hs/log.txt` e `gamedata/nfs4_sdl.log`. Medir os quadros em 1280x720.
 3. Camada 6: abrir o original e o desktop (precisa de autorização, abre janela) e comparar as cenas de `TESTES.md`.
 4. Ajustar os 4 roteiros que não rodam com os nossos dados: `options`, `career`, `career_auto`, `opt_display`.
 5. Otimizar só o que a medida apontar (`docs/gles.md`, Riscos).
@@ -102,11 +103,13 @@ executado a partir do CD.
 - **O controle vira teclado só fora da corrida** (`pad_tick`, em `sdl_plat.c`): os menus originais só leem teclado e mouse.
   Na corrida o jogo lê o controle direto. O gptokeyb roda sem `-c`: assim só fecha o jogo e não manda teclas.
 - **L2 e R2 são os botões 10 e 11**, não o eixo Z do DirectInput; `gatilhos = eixo` em `controles.txt` volta ao original.
-- **Widescreen só na corrida e opcional** (perfil `widescreen`): modo 1280x720 no fim da lista do driver, desenhado em 853x480 (`widescreen_nitido`: 1280x720), com os 15 graus a mais
-  de visão do widescreen original. O 2D é desenhado na faixa 4:3 central (`sdlv_flat`). Menus e tela dividida ficam em 4:3.
+- **Corrida sempre em tela inteira no portátil** (pedido do usuário): modo 1280x720 no fim da lista do driver, desenhado em
+  853x480 ou 1280x720, com os 15 graus a mais de visão do widescreen original. O 2D fica na faixa 4:3 central
+  (`sdlv_flat`); menus (640x480) e tela dividida, em 4:3.
+- **Duas resoluções, escolhidas no jogo:** a lista é a do jogo (`gfxopt_enum_modes`), gravada pela largura. `perfil.txt`
+  saiu. Para o teste 1:1, o 4:3 continua por variáveis: `NFS4SDL_WIDESCREEN=0` e `SDL3THRASH_RENDER=640x480`.
 
 - **OpenGL ES 3.0 direto, sem gl4es:** o renderer cabe em ES 3.0 com poucas mudanças.
 - **SDL3 próprio no pacote:** o jogo usa `SDL_SavePNG` e pede SDL 3.4; o backend do handkit era para 3.2.10.
 - **Sysroot Debian 11 com o Clang do upstream:** glibc 2.31, abaixo da 2.33 que o handkit indica, e as mesmas verificações.
 - **`upstream/` fora do git, com patch exportado:** histórico limpo e reproduzível pelos dois agentes.
-- **Perfil `fidelidade` (640x480) como padrão:** é o 1:1 e o mais leve; os outros ficam em `perfil.txt`.
