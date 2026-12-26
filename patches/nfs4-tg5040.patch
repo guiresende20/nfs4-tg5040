@@ -556,7 +556,7 @@ index be2cba7d41bdde6e0e754e8bc06c1908a3af6ac1..41ef2cedc4f1acc2859a1e643a20d4e9
              unsigned int type = DEV_TYPE(i);
              if (type < 2)
 diff --git a/src/game/render/seg059_render.c b/src/game/render/seg059_render.c
-index 84c212dc8957ac1487840c5b7697e88380be84c1..2475d4386489d274663dd5211203d98ff5427daf 100644
+index 84c212dc8957ac1487840c5b7697e88380be84c1..6a2787be19818e6ffb2477aefee4d51159bf5a5a 100644
 --- a/src/game/render/seg059_render.c
 +++ b/src/game/render/seg059_render.c
 @@ -2,6 +2,10 @@
@@ -570,21 +570,28 @@ index 84c212dc8957ac1487840c5b7697e88380be84c1..2475d4386489d274663dd5211203d98f
  
  /* ---- globals ---------------------------------------------------------------------------- */
  
-@@ -1140,6 +1144,26 @@ void render_update_pixel_sample_enable(void)
+@@ -1140,6 +1144,33 @@ void render_update_pixel_sample_enable(void)
      }
  }
  
 +#ifdef NFS4_GLES
-+/* the value of g_render_sampled_pixel_rgb, with the read that render_sample_screen_pixel left for later */
++static unsigned int g_sample_prev;      /* the value before the read that is under way */
++
++/* the value of g_render_sampled_pixel_rgb, with the read that render_sample_screen_pixel left for later: the one before
++   while the GPU has not got there */
 +unsigned int render_sampled_pixel(void)
 +{
 +    unsigned short p[4];
 +    unsigned int r, g, b;
++    int got;
 +
 +    if ((unsigned int)g_render_sampled_pixel_rgb != SAMPLE_LATE)
 +        return g_render_sampled_pixel_rgb;
++    got = sdlv_sample_end(p);
++    if (got < 0)
++        return g_sample_prev;
 +    g_render_sampled_pixel_rgb = 0;
-+    if (sdlv_sample_end(p)) {           /* the average of the 16-bit case below */
++    if (got) {           /* the average of the 16-bit case below */
 +        r = ((p[1] >> 11 & 0x1f) + (p[0] >> 11 & 0x1f) + (p[2] >> 11 & 0x1f) + (p[3] >> 11 & 0x1f)) * 2;
 +        g = ((p[1] >> 7 & 0x1f) + (p[0] >> 7 & 0x1f) + (p[2] >> 7 & 0x1f) + (p[3] >> 7 & 0x1f)) * 2;
 +        b = ((p[1] & 0x1f) + (p[0] & 0x1f) + (p[2] & 0x1f) + (p[3] & 0x1f)) * 2;
@@ -597,7 +604,18 @@ index 84c212dc8957ac1487840c5b7697e88380be84c1..2475d4386489d274663dd5211203d98f
  /* reads a 2x2 block at the sample position and stores the average rgb in g_sample_rgb */
  /* 0x46ca20 */
  void render_sample_screen_pixel(void)
-@@ -1161,6 +1185,12 @@ void render_sample_screen_pixel(void)
+@@ -1153,6 +1184,10 @@ void render_sample_screen_pixel(void)
+ 
+     if (g_sample_en == 0)
+         return;
++#ifdef NFS4_GLES
++    if ((unsigned int)g_render_sampled_pixel_rgb != SAMPLE_LATE)
++        g_sample_prev = g_render_sampled_pixel_rgb;
++#endif
+     g_sample_pend = 0;
+     g_sample_en = 0;
+     g_render_sampled_pixel_rgb = 0;
+@@ -1161,6 +1196,12 @@ void render_sample_screen_pixel(void)
      if (0.0f > g_sample_x || 0.0f > g_sample_y || (float)(rw - 2) < g_sample_x ||
          (float)(ry - 2) < g_sample_y)
          return;
@@ -839,7 +857,7 @@ index 3c1b29b529f2d97096ed90f42aebcb876173720e..f6c9da18cdf24ef60066a38498edd00a
      int fmt, nlevels;
      struct { int w, h; size_t size; const void *px; } level[TP_LEVELS];
 diff --git a/src/include/platform/sdl_video.h b/src/include/platform/sdl_video.h
-index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..49fe6ab757af16af875646abb2f30c73e60f0fb5 100644
+index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..eedfed6c5ed8407ae437386bb781e57f0d0f5c7f 100644
 --- a/src/include/platform/sdl_video.h
 +++ b/src/include/platform/sdl_video.h
 @@ -24,6 +24,28 @@ void sdlv_tex_reload(void);
@@ -851,7 +869,7 @@ index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..49fe6ab757af16af875646abb2f30c73
 +int screen_find_wide_mode(int mode);           /* seg150: the 16:9 mode of the driver, or mode */
 +void sdlv_native(int on);                      /* the next race mode is drawn at the size of the screen, not at RENDER */
 +int sdlv_sample_begin(int x, int y);           /* put aside the 2x2 game pixels at x, y of the window; 0 = not done */
-+int sdlv_sample_end(unsigned short *px);       /* those pixels, 565, any time later */
++int sdlv_sample_end(unsigned short *px);       /* those pixels, 565, any time later: 1 = here, 0 = lost, -1 = not yet */
 +void sdlv_fps_toggle(void);                    /* the FPS counter on the screen, from any thread */
 +void sdlv_set_fps(int on);
 +int sdlv_get_fps(void);
@@ -863,7 +881,7 @@ index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..49fe6ab757af16af875646abb2f30c73
 +int sdlv_hud_wide(void);
 +int sdlv_hud_dirty(void);                      /* 1 once after hud_wide changes (main thread) */
 +void sdlv_cfg_apply(int aniso, int msaa, int hud_wide, int fps);
-+void sdlv_gfxmenu_set(int hint, int open, int sel, int rumble_gain);
++void sdlv_gfxmenu_set(int hint, int open, int sel, int rumble_gain, int pedal);
 +int sdlv_wide(void);                           /* the mode is 16:9 */
 +int sdlv_flat(int on);                         /* 16:9: 1 = what is drawn next is 2D (HUD, menus), kept in the 4:3 middle;
 +                                                  0 = the view of the race, the whole width. Returns the value before */
@@ -872,10 +890,10 @@ index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..49fe6ab757af16af875646abb2f30c73
  int sdlv_save_front(const char *path);         /* the last one presented (spec A14) */
  #endif
 diff --git a/src/platform/glcore.h b/src/platform/glcore.h
-index 3653776df05bedb2ef45a8dc71857af8832607cb..024a09d64738898c59c321ad23b2059f87be2c2a 100644
+index 3653776df05bedb2ef45a8dc71857af8832607cb..d4a014d4921b6a69530b58b7a53e290a875c9093 100644
 --- a/src/platform/glcore.h
 +++ b/src/platform/glcore.h
-@@ -86,6 +86,31 @@ typedef unsigned char GLubyte;
+@@ -86,6 +86,41 @@ typedef unsigned char GLubyte;
  #define GL_RENDERBUFFER 0x8D41
  #define GL_MAX_SAMPLES 0x8D57
  
@@ -888,13 +906,23 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..024a09d64738898c59c321ad23b2059f
 +#define GL_BLUE 0x1905
 +#define GL_TEXTURE_SWIZZLE_R 0x8E42
 +#define GL_TEXTURE_SWIZZLE_B 0x8E44
++#define GL_MAP_READ_BIT 0x0001
 +#define GL_MAP_WRITE_BIT 0x0002
++#define GL_PIXEL_PACK_BUFFER 0x88EB
++#define GL_STREAM_READ 0x88E1
++#define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
++#define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
++#define GL_ALREADY_SIGNALED 0x911A
++#define GL_CONDITION_SATISFIED 0x911C
 +#define GL_MAP_INVALIDATE_RANGE_BIT 0x0004
 +#define GL_MAP_UNSYNCHRONIZED_BIT 0x0020
 +#define GLCORE_CLEARDEPTH(X) X(void, glClearDepthf, (GLfloat)) \
 +    X(void *, glMapBufferRange, (GLenum, GLintptr, GLsizeiptr, GLbitfield)) \
 +    X(GLboolean, glUnmapBuffer, (GLenum)) \
-+    X(void, glInvalidateFramebuffer, (GLenum, GLsizei, const GLenum *))
++    X(void, glInvalidateFramebuffer, (GLenum, GLsizei, const GLenum *)) \
++    X(void *, glFenceSync, (GLenum, GLbitfield)) \
++    X(GLenum, glClientWaitSync, (void *, GLbitfield, Uint64)) \
++    X(void, glDeleteSync, (void *))
 +#define glClearDepth(d) glClearDepthf((GLfloat)(d))
 +#define TEX_PIXELS GL_RGBA
 +#define GLSL_VERSION "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
@@ -907,7 +935,7 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..024a09d64738898c59c321ad23b2059f
  /* X(return type, name, parameter list) */
  #define GLCORE_FUNCS(X) \
      X(void, glActiveTexture, (GLenum)) \
-@@ -102,7 +127,7 @@ typedef unsigned char GLubyte;
+@@ -102,7 +137,7 @@ typedef unsigned char GLubyte;
      X(GLenum, glCheckFramebufferStatus, (GLenum)) \
      X(void, glClear, (GLbitfield)) \
      X(void, glClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
@@ -917,7 +945,7 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..024a09d64738898c59c321ad23b2059f
      X(void, glCompileShader, (GLuint)) \
      X(void, glCompressedTexImage2D, (GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) \
 diff --git a/src/platform/sdl_plat.c b/src/platform/sdl_plat.c
-index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a052d54f5c8 100644
+index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..371ecf18cb27919ef7fb4abd05dbbadf3326c352 100644
 --- a/src/platform/sdl_plat.c
 +++ b/src/platform/sdl_plat.c
 @@ -21,6 +21,18 @@
@@ -1034,7 +1062,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
  #endif
      }
  }
-@@ -919,6 +983,514 @@ typedef struct {
+@@ -919,6 +983,521 @@ typedef struct {
  static Joy g_joy[16];
  static int g_njoy;
  
@@ -1272,6 +1300,9 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +static void *g_gfxopt_scr[3];     /* the graphics screens: main menu, its advanced settings, pause */
 +static SDL_AtomicInt g_gfxopt_at;
 +static int g_gm_open, g_gm_sel, g_gm_prev_x, g_gm_prev_nav;
++static int g_pedals = 1, g_pedal_dz = 12, g_pedal_log;    /* the pedals on the right stick, below */
++static const int k_pedal_full[3] = { 80, 60, 40 };        /* percent of the stick that is the whole throttle */
++static int g_pedal_sens = 1;                              /* which of them: soft, normal, quick */
 +static int g_gm_rumble_set;     /* the strength was chosen here: until then `vibracao` of controles.txt rules */
 +
 +void sdlp_gfxopt_register(int which, void *screen)
@@ -1291,7 +1322,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +    char *p = sdlf_path("SaveData\\trimui.cfg");
 +    FILE *f;
 +    char line[128], key[32];
-+    int val, aniso = -1, msaa = -1, hwide = -1, fps = -1, rumble = -1;
++    int val, aniso = -1, msaa = -1, hwide = -1, fps = -1, rumble = -1, pedal = -1;
 +
 +    if (p == NULL)
 +        return;
@@ -1307,9 +1338,12 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +        else if (SDL_strcasecmp(key, "hud_wide") == 0) hwide = val;
 +        else if (SDL_strcasecmp(key, "fps") == 0) fps = val;
 +        else if (SDL_strcasecmp(key, "rumble") == 0) rumble = val;
++        else if (SDL_strcasecmp(key, "pedal") == 0) pedal = val;
 +    }
 +    fclose(f);
 +    sdlv_cfg_apply(aniso, msaa, hwide, fps);
++    if (pedal >= 0 && pedal < 3)
++        g_pedal_sens = pedal;
 +    if (rumble >= 0) {
 +        sdlp_set_rumble_gain(rumble);
 +        g_gm_rumble_set = 1;
@@ -1328,8 +1362,8 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +        return;
 +    f = fopen(p, "w");
 +    if (f != NULL) {
-+        fprintf(f, "aniso = %d\nmsaa = %d\nhud_wide = %d\nfps = %d\n",
-+                sdlv_get_aniso(), sdlv_get_msaa(), sdlv_hud_wide(), sdlv_get_fps());
++        fprintf(f, "aniso = %d\nmsaa = %d\nhud_wide = %d\nfps = %d\npedal = %d\n",
++                sdlv_get_aniso(), sdlv_get_msaa(), sdlv_hud_wide(), sdlv_get_fps(), g_pedal_sens);
 +        if (g_gm_rumble_set)
 +            fprintf(f, "rumble = %d\n", sdlp_get_rumble_gain());
 +        fclose(f);
@@ -1367,6 +1401,8 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +        sdlp_set_rumble_gain(k_rumble[i]);
 +        g_gm_rumble_set = 1;
 +    } else if (row == 4) {
++        g_pedal_sens = (g_pedal_sens + dir + 3) % 3;
++    } else if (row == 5) {
 +        sdlv_set_fps(!sdlv_get_fps());
 +    }
 +}
@@ -1437,8 +1473,8 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +                | (want[PK_RIGHT] ? 8 : 0) | (want[PK_ENTER] ? 16 : 0) | (want[PK_ESC] ? 32 : 0);
 +        int edge = nav & ~g_gm_prev_nav;
 +        g_gm_prev_nav = nav;
-+        if (edge & 1) g_gm_sel = (g_gm_sel + 4) % 5;
-+        if (edge & 2) g_gm_sel = (g_gm_sel + 1) % 5;
++        if (edge & 1) g_gm_sel = (g_gm_sel + 5) % 6;
++        if (edge & 2) g_gm_sel = (g_gm_sel + 1) % 6;
 +        if (edge & 4) gfxmenu_step(g_gm_sel, -1);
 +        if (edge & (8 | 16)) gfxmenu_step(g_gm_sel, 1);
 +        if (edge & 32) {
@@ -1450,7 +1486,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +    } else {
 +        g_gm_prev_nav = 0;
 +    }
-+    sdlv_gfxmenu_set(in_gfxopt, g_gm_open, g_gm_sel, sdlp_get_rumble_gain());
++    sdlv_gfxmenu_set(in_gfxopt, g_gm_open, g_gm_sel, sdlp_get_rumble_gain(), g_pedals ? g_pedal_sens : -1);
 +    want[PK_ESC] |= now < esc_until;
 +    for (k = 0; k < PK_N; k++) {
 +        static int held[PK_N];              /* seen down in another place (race, capture, gfxmenu): no key until released */
@@ -1482,7 +1518,6 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +    return 16;
 +}
 +
-+static int g_pedals = 1, g_pedal_dz = 12, g_pedal_log;    /* the pedals on the right stick, below */
 +
 +/* [SDL] PadTest: a virtual pad moved by a file, to test all this without the device */
 +static SDL_Joystick *g_vpad;
@@ -1549,7 +1584,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
  int sdlp_joy_open_all(void)
  {
      SDL_JoystickID *ids;
-@@ -929,11 +1501,26 @@ int sdlp_joy_open_all(void)
+@@ -929,11 +1508,26 @@ int sdlp_joy_open_all(void)
          lg("headless: no controllers");
          return 0;                       /* a controller plugged in must not reach the tests */
      }
@@ -1576,7 +1611,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
      ids = SDL_GetJoysticks(&n);
      for (i = 0; ids != NULL && i < n && g_njoy < 16; i++) {
          Joy *j = &g_joy[g_njoy];
-@@ -1018,6 +1605,12 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
+@@ -1018,6 +1612,12 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
          *buttons = 0x3ff;                   /* A B X Y LB RB Back Start L3 R3 */
          *povs = 1;                          /* the d-pad */
          *axes = 0x1f;                       /* X Y Z Rx Ry */
@@ -1589,7 +1624,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
          return;
      }
      *buttons = (unsigned int)(((Uint64)1 << mini(SDL_GetNumJoystickButtons(j), 32)) - 1);
-@@ -1071,6 +1664,93 @@ static unsigned int hat_di(Uint8 h)
+@@ -1071,6 +1671,109 @@ static unsigned int hat_di(Uint8 h)
      return ang[h & 15];
  }
  
@@ -1616,13 +1651,18 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +static int g_pedal_cmd;                         /* a command of the police: the L that asked for it is not the shift */
 +static int g_pedal_gas, g_pedal_brake;          /* 0..255, of the last poll (the thread that polls uses them too) */
 +
-+#define PEDAL_FULL 80                           /* percent of the stick that is the whole pedal: not all reach 100 */
++#define BRAKE_FULL 80                           /* percent of the stick that is the whole brake: not all reach 100 */
 +
-+static int pedal_of(int v)
++/* v: the stick towards the pedal, x: sideways. The automatic gearbox of the game only shifts up with the throttle above
++   90%, so a thumb that leans must not lose the full pedal: up to 45 degrees off, how far the stick is pushed counts */
++static int pedal_of(int v, int x, int full)
 +{
-+    int lo = g_pedal_dz * 32767 / 100, hi = PEDAL_FULL * 32767 / 100;
++    int lo = g_pedal_dz * 32767 / 100, hi = SDL_max(full * 32767 / 100, lo + 1), m;
 +
-+    return v <= lo ? 0 : v >= hi ? 255 : (v - lo) * 255 / (hi - lo);
++    if (v <= lo)
++        return 0;
++    m = (int)SDL_min(SDL_sqrtf((float)v * v + (float)x * x), v * 1.4142f);
++    return m >= hi ? 255 : (m - lo) * 255 / (hi - lo);
 +}
 +
 +/* does the stick give the values between, and how far does it go? In the log after some pushes */
@@ -1658,8 +1698,8 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +    g_pedal_cmd = police && (g_pedal_cmd || !rest);     /* until L is released */
 +    if (police || recent(&g_pad_cap_at, 300))   /* or the controls screen waits for an input */
 +        return;
-+    g_pedal_gas = pedal_of(-*y);
-+    g_pedal_brake = pedal_of(*y);
++    g_pedal_gas = pedal_of(-*y, *x, k_pedal_full[g_pedal_sens]);
++    g_pedal_brake = pedal_of(*y, *x, BRAKE_FULL);
 +    *x = *y = 0;
 +}
 +
@@ -1667,8 +1707,19 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
 +void sdlp_pad_pedals(unsigned char *in)
 +{
 +    static int last = -1;
++    static unsigned n, full, part;
 +    int v;
 +
++    if (g_pedal_gas > 0) {              /* does the thumb reach the whole pedal? Told every 1000 readings */
++        n++;
++        full += g_pedal_gas == 255;
++        part += g_pedal_gas <= 229;     /* the automatic gearbox does not shift up */
++        if (n == 1000) {
++            lg("stick throttle (sensitivity %d): whole %u%%, too little to shift up %u%% of the time", g_pedal_sens,
++               full * 100 / n, part * 100 / n);
++            n = full = part = 0;
++        }
++    }
 +    if (g_pedal_gas > in[1])
 +        in[1] = (unsigned char)g_pedal_gas;
 +    if (g_pedal_brake > in[2])
@@ -1683,7 +1734,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
  int sdlp_joy_state(int dev, unsigned int *st)
  {
      SDL_Joystick *j = joy_of(dev);
-@@ -1078,6 +1758,10 @@ int sdlp_joy_state(int dev, unsigned int *st)
+@@ -1078,6 +1781,10 @@ int sdlp_joy_state(int dev, unsigned int *st)
      Joy *d;
      int i, n, raw[8];
  
@@ -1694,7 +1745,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
      if (j == NULL || !SDL_JoystickConnected(j))
          return 0;
      d = &g_joy[dev];
-@@ -1101,6 +1785,12 @@ int sdlp_joy_state(int dev, unsigned int *st)
+@@ -1101,6 +1808,12 @@ int sdlp_joy_state(int dev, unsigned int *st)
          raw[2] = z < -32768 ? -32768 : z > 32767 ? 32767 : z;
          raw[3] = SDL_GetGamepadAxis(d->pad, SDL_GAMEPAD_AXIS_RIGHTX);
          raw[4] = SDL_GetGamepadAxis(d->pad, SDL_GAMEPAD_AXIS_RIGHTY);
@@ -1707,7 +1758,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
          for (i = 0; i < 5; i++)
              st[i] = axis_di(raw[i], d->dz[i], d->sat[i]);
          for (i = 0; i < 10; i++)
-@@ -1109,6 +1799,43 @@ int sdlp_joy_state(int dev, unsigned int *st)
+@@ -1109,6 +1822,43 @@ int sdlp_joy_state(int dev, unsigned int *st)
          if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) h |= SDL_HAT_RIGHT;
          if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) h |= SDL_HAT_DOWN;
          if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) h |= SDL_HAT_LEFT;
@@ -1751,7 +1802,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
          st[8] = hat_di(h);
          ffb_update(dev);                    /* effects that ran their duration, the renewal of a long rumble */
          return 1;
-@@ -1170,6 +1897,22 @@ static void ffb_setup(void)
+@@ -1170,6 +1920,22 @@ static void ffb_setup(void)
          g_ffb_dgain[i] = 10000;
  }
  
@@ -1774,7 +1825,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..62d3ed77cd77535dc2ba9ae831269a05
  int sdlp_ffb_capable(int dev)
  {
      int ok;
-@@ -1178,6 +1921,10 @@ int sdlp_ffb_capable(int dev)
+@@ -1178,6 +1944,10 @@ int sdlp_ffb_capable(int dev)
      if (dev < 0 || dev >= g_njoy || g_joy[dev].pad == NULL)
          return 0;
      ok = SDL_GetBooleanProperty(SDL_GetGamepadProperties(g_joy[dev].pad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
@@ -1954,7 +2005,7 @@ index 1acc935296b8c21b0b7fff1ea571b2ca5b07f2fa..785096e0ec0dd0e7e7cbe89582d26dca
          SDL_free(data);
      if (!ok)
 diff --git a/src/platform/sdl_video.c b/src/platform/sdl_video.c
-index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574ce22a5b8 100644
+index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc103a8c64 100644
 --- a/src/platform/sdl_video.c
 +++ b/src/platform/sdl_video.c
 @@ -140,6 +140,9 @@ static TMode g_modes[] = {
@@ -2009,7 +2060,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +static void (APIENTRY *p_glRenderbufferStorageMultisampleExt)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
 +static SDL_AtomicInt g_aniso_req, g_aniso_dirty, g_msaa_req, g_hud_wide_at, g_hud_dirty_at;
 +static SDL_AtomicInt g_aniso_set, g_msaa_set, g_hud_set;    /* chosen in the panel or its file: it wins over the environment */
-+static SDL_AtomicInt g_gm_hint, g_gm_open, g_gm_sel, g_gm_rumble, g_gm_dirty;
++static SDL_AtomicInt g_gm_hint, g_gm_open, g_gm_sel, g_gm_rumble, g_gm_pedal, g_gm_dirty;
 +static int g_flat = 1, g_flat_wide;     /* cached g_flat && sdlv_wide() */
 +#endif
  #ifndef GL_SAMPLE_ALPHA_TO_COVERAGE
@@ -2075,8 +2126,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +   up its hidden surface removal for every program that contains a discard, and the derivatives serve the cut-outs only */
 +enum { FS_TEX = 1, FS_SHADE = 2, FS_AREF = 4, FS_FOG = 8 /* x 0 none, 1 exp, 2 linear, 3 exp2 */, FS_A2C = 32, FS_HD = 64,
 +       FS_COUNT = 128 };
- static const char *k_fs =
--    "#version 330 core\n"
++static const char *k_fs =
 +    "in vec4 v_col;\n"
 +    "in vec2 v_uv;\n"
 +    "in float v_w;\n"
@@ -2122,7 +2172,8 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +    "    o_col = c;\n"
 +    "}\n";
 +#else
-+static const char *k_fs =
+ static const char *k_fs =
+-    "#version 330 core\n"
 +    GLSL_VERSION
      "in vec4 v_col;\n"
      "in vec2 v_uv;\n"
@@ -2175,7 +2226,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      "in vec2 v_uv;\n"                          /* game pixels */
      "uniform sampler2D u_tex;\n"
      "uniform vec4 u_box;\n"                    /* first and last pixel */
-@@ -552,6 +663,412 @@ static GLuint link(const char *vs, const char *fs)
+@@ -552,6 +663,417 @@ static GLuint link(const char *vs, const char *fs)
      return p;
  }
  
@@ -2296,8 +2347,10 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +        sdlv_set_fps(fps);
 +}
 +
-+void sdlv_gfxmenu_set(int hint, int open, int sel, int rumble_gain)
++void sdlv_gfxmenu_set(int hint, int open, int sel, int rumble_gain, int pedal)
 +{
++    if (SDL_SetAtomicInt(&g_gm_pedal, pedal) != pedal)
++        SDL_SetAtomicInt(&g_gm_dirty, 1);
 +    if (SDL_SetAtomicInt(&g_gm_hint, hint) != hint)
 +        SDL_SetAtomicInt(&g_gm_dirty, 1);
 +    if (SDL_SetAtomicInt(&g_gm_open, open) != open)
@@ -2393,7 +2446,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +}
 +
 +#define GM_W 188
-+#define GM_H 86
++#define GM_H 97
 +#define GM_BW 47                            /* the hint: the top left corner of the picture */
 +#define GM_BH 13
 +
@@ -2432,10 +2485,12 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +
 +        last_open = open;
 +        if (open) {
-+            static const char *const labels[5] = {
-+                "FILTRO ANISO", "MSAA (PROX. CORRIDA)", "HUD CORRIDA", "VIBRACAO", "CONTADOR FPS"
++            static const char *const labels[6] = {
++                "FILTRO ANISO", "MSAA (PROX. CORRIDA)", "HUD CORRIDA", "VIBRACAO", "ACELERADOR ANALOGICO", "CONTADOR FPS"
 +            };
-+            char vals[5][16];
++            static const char *const pedals[3] = { "SUAVE", "NORMAL", "RAPIDO" };
++            int pedal = SDL_GetAtomicInt(&g_gm_pedal);
++            char vals[6][16];
 +            int i;
 +
 +            if (aniso == 0) SDL_strlcpy(vals[0], "DESL", sizeof(vals[0]));
@@ -2445,7 +2500,8 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +            SDL_strlcpy(vals[2], hwide ? "16:9" : "4:3", sizeof(vals[2]));
 +            if (rumble <= 0) SDL_strlcpy(vals[3], "DESL", sizeof(vals[3]));
 +            else SDL_snprintf(vals[3], sizeof(vals[3]), "%d%%", rumble);
-+            SDL_strlcpy(vals[4], fps ? "LIG" : "DESL", sizeof(vals[4]));
++            SDL_strlcpy(vals[4], pedal < 0 ? "DESL" : pedals[pedal], sizeof(vals[4]));
++            SDL_strlcpy(vals[5], fps ? "LIG" : "DESL", sizeof(vals[5]));
 +
 +            gm_fill(px, GM_W, GM_H, 0, 0, GM_W, GM_H, bg);
 +            gm_fill(px, GM_W, GM_H, 0, 0, GM_W, 13, hdr);
@@ -2455,17 +2511,17 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +            gm_fill(px, GM_W, GM_H, GM_W - 1, 0, 1, GM_H, bdr);
 +            gm_fill(px, GM_W, GM_H, 1, 13, GM_W - 2, 1, bdr);
 +            gm_puts(px, GM_W, GM_H, 50, 4, "OPCOES GRAFICAS TRIMUI", acc);
-+            for (i = 0; i < 5; i++) {
++            for (i = 0; i < 6; i++) {
 +                int y = 18 + i * 11;
 +                if (i == sel)
 +                    gm_fill(px, GM_W, GM_H, 2, y - 2, GM_W - 4, 9, selbg);
 +                gm_puts(px, GM_W, GM_H, 6, y, i == sel ? ">" : " ", acc);
 +                gm_puts(px, GM_W, GM_H, 14, y, labels[i], i == sel ? acc : txt);
-+                SDL_snprintf(line, sizeof(line), "< %-4s >", vals[i]);
-+                gm_puts(px, GM_W, GM_H, 130, y, line, i == sel ? acc : txt);
++                SDL_snprintf(line, sizeof(line), "< %-6s >", vals[i]);
++                gm_puts(px, GM_W, GM_H, 126, y, line, i == sel ? acc : txt);
 +            }
-+            gm_fill(px, GM_W, GM_H, 1, 74, GM_W - 2, 1, bdr);
-+            gm_puts(px, GM_W, GM_H, 8, 77, "ESQ/DIR:MUDAR   B/X:SALVAR E FECHAR", dim);
++            gm_fill(px, GM_W, GM_H, 1, 85, GM_W - 2, 1, bdr);
++            gm_puts(px, GM_W, GM_H, 8, 88, "ESQ/DIR:MUDAR   B/X:SALVAR E FECHAR", dim);
 +            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GM_W, GM_H, TEX_PIXELS, GL_UNSIGNED_BYTE, px);
 +        } else {
 +            gm_fill(px, GM_W, GM_H, 0, 0, GM_W, GM_H, 0xff000000u);
@@ -2588,7 +2644,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  static int gl_load(void)
  {
  #define X(r, n, a) \
-@@ -567,7 +1084,30 @@ static int gl_setup(void)
+@@ -567,7 +1089,30 @@ static int gl_setup(void)
          return 0;
      lg("GL: %s | %s | %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER),
         (const char *)glGetString(GL_VENDOR));
@@ -2619,7 +2675,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      g_prog_present = link(k_vs_present, k_fs_present);
      g_prog_blit = link(k_vs_blit, k_fs_blit);
      g_prog_img = link(k_vs_blit, k_fs_img);
-@@ -613,12 +1153,51 @@ static int gl_setup(void)
+@@ -613,12 +1158,51 @@ static int gl_setup(void)
      return 1;
  }
  
@@ -2671,7 +2727,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[g_phys[w]]);
      glViewport(0, 0, g_RW, g_RH);
  }
-@@ -631,13 +1210,25 @@ static int rx(int x) { return (int)(((long long)x * g_RW + g_W / 2) / g_W); }
+@@ -631,13 +1215,25 @@ static int rx(int x) { return (int)(((long long)x * g_RW + g_W / 2) / g_W); }
  static int ry(int y) { return (int)(((long long)y * g_RH + g_H / 2) / g_H); }
  
  /* the single-sample FBO holding g_col[i] */
@@ -2698,7 +2754,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glDisable(GL_SCISSOR_TEST);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, g_fbo[i]);
      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_rfbo[i]);
-@@ -649,6 +1240,12 @@ static void read_game(int i, int x, int y, int w, int h)
+@@ -649,6 +1245,12 @@ static void read_game(int i, int x, int y, int w, int h)
  {
      resolve(i);
      glDisable(GL_SCISSOR_TEST);
@@ -2711,7 +2767,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(i));
      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_sfbo);
      glBlitFramebuffer(rx(x), ry(y), rx(x + w), ry(y + h), x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-@@ -673,10 +1270,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -673,10 +1275,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
          for (c = 0; c < w; c++) {
              unsigned v = px[(size_t)r * pitch + c];
              unsigned a = (orig == NULL || orig[(size_t)r * pitch + c] != v) ? 0xff000000u : 0;
@@ -2727,7 +2783,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[i]);
      glViewport(0, 0, g_RW, g_RH);
      glDisable(GL_SCISSOR_TEST);
-@@ -695,15 +1296,28 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -695,15 +1301,28 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
      bind_target();
  }
  
@@ -2757,7 +2813,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      } else if (g_scale_cfg > 0) {
          g_RW = w * g_scale_cfg;
          g_RH = h * g_scale_cfg;
-@@ -731,8 +1345,9 @@ static void render_size(int w, int h)
+@@ -731,8 +1350,9 @@ static void render_size(int w, int h)
  
  static void color_tex(GLuint t, int w, int h, GLint filt)
  {
@@ -2768,7 +2824,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-@@ -758,6 +1373,20 @@ static int fb_check(const char *what, int i)
+@@ -758,6 +1378,20 @@ static int fb_check(const char *what, int i)
  static int fb_create(int w, int h)
  {
      int i;
@@ -2789,7 +2845,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  
      if (g_fbo[0] == 0) {
          glGenFramebuffers(2, g_fbo);
-@@ -771,17 +1400,31 @@ static int fb_create(int w, int h)
+@@ -771,17 +1405,31 @@ static int fb_create(int w, int h)
      render_size(w, h);
      g_W = w;
      g_H = h;
@@ -2825,7 +2881,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
              glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, g_mscol[i]);
          } else {
              glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_col[i], 0);
-@@ -789,13 +1432,14 @@ static int fb_create(int w, int h)
+@@ -789,13 +1437,14 @@ static int fb_create(int w, int h)
          glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, g_depthrb);
          if (!fb_check("draw", i))
              return 0;
@@ -2841,7 +2897,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      color_tex(g_stex, w, h, GL_NEAREST);
      glBindFramebuffer(GL_FRAMEBUFFER, g_sfbo);
      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_stex, 0);
-@@ -815,7 +1459,12 @@ static int fb_create(int w, int h)
+@@ -815,7 +1464,12 @@ static int fb_create(int w, int h)
      g_W = w;
      g_H = h;
      bind_target();
@@ -2854,7 +2910,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      return 1;
  }
  
-@@ -923,16 +1572,32 @@ static void hd_upload(THd *d, const TpImage *img)
+@@ -923,16 +1577,32 @@ static void hd_upload(THd *d, const TpImage *img)
  
      glGenTextures(1, &d->id);
      glActiveTexture(GL_TEXTURE0);
@@ -2888,7 +2944,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      d->bytes = img->bytes;
      d->state = HD_READY;
      g_hdbytes += d->bytes;
-@@ -1037,7 +1702,9 @@ static void hd_keys(void)
+@@ -1037,7 +1707,9 @@ static void hd_keys(void)
      g_hdbytes = 0;
      g_hdfull = 0;
      hd_open();
@@ -2898,7 +2954,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      for (i = 0; i < g_ntex; i++) {
          g_tex[i].hd = NULL;
          if (g_hdpacks && g_tex[i].uploads != 0)
-@@ -1045,6 +1712,23 @@ static void hd_keys(void)
+@@ -1045,6 +1717,23 @@ static void hd_keys(void)
      }
  }
  
@@ -2922,7 +2978,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  static void apply_state(void)
  {
      TTex *t = tex_get(st.tex);
-@@ -1054,8 +1738,65 @@ static void apply_state(void)
+@@ -1054,8 +1743,65 @@ static void apply_state(void)
      int mip = st.filter && g_aniso > 0;
      int blocks = hd != NULL && hd->e->filter == TP_FILTER_BLOCKS;
      int a2c = batch_cutout(t, hd);
@@ -2988,7 +3044,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glUseProgram(g_prog);
      glUniform2f(u_scale, 2.0f / g_W, 2.0f / g_H);
      glUniform2f(u_half, 0.5f * g_W / g_RW, 0.5f * g_H / g_RH);
-@@ -1071,8 +1812,38 @@ static void apply_state(void)
+@@ -1071,8 +1817,38 @@ static void apply_state(void)
      glUniform3f(u_fogcol, ((st.fogcol >> 16) & 0xff) / 255.0f, ((st.fogcol >> 8) & 0xff) / 255.0f,
                  (st.fogcol & 0xff) / 255.0f);
      glUniform1i(u_tex, 0);
@@ -3027,7 +3083,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glBindSampler(0, g_sampler);
      glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_S, wrap);
      glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_T, wrap);
-@@ -1083,11 +1854,18 @@ static void apply_state(void)
+@@ -1083,11 +1859,18 @@ static void apply_state(void)
      if (g_hdpacks)
          glSamplerParameterf(g_sampler, GL_TEXTURE_LOD_BIAS, hd != NULL ? hd->e->lodbias : 0.0f);
      glUniform1i(u_a2c, a2c);
@@ -3047,7 +3103,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
          static const GLenum src[4] = { GL_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_DST_COLOR };
          static const GLenum dst[4] = { GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO };
          glEnable(GL_BLEND);
-@@ -1095,6 +1873,9 @@ static void apply_state(void)
+@@ -1095,6 +1878,9 @@ static void apply_state(void)
      } else {
          glDisable(GL_BLEND);
      }
@@ -3057,7 +3113,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      if (st.depth) {
          glEnable(GL_DEPTH_TEST);
          glDepthFunc(k_zfunc(st.zfunc));
-@@ -1103,6 +1884,12 @@ static void apply_state(void)
+@@ -1103,6 +1889,12 @@ static void apply_state(void)
          glDisable(GL_DEPTH_TEST);
          glDepthMask(GL_FALSE);
      }
@@ -3070,7 +3126,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  }
  
  /* The game turns the filter off (state 7) only to draw an image of more than 10 tiles, each its own texture: scaled up,
-@@ -1112,9 +1899,13 @@ static void image_begin(void)
+@@ -1112,9 +1904,13 @@ static void image_begin(void)
  {
      int i;
  
@@ -3084,7 +3140,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glUniform2f(u_half, 0.0f, 0.0f);    /* one texel per pixel: sample at the texel centers, not at their edges */
      if (!g_img) {
          glDisable(GL_SCISSOR_TEST);
-@@ -1187,22 +1978,203 @@ static void dump_batch(void)
+@@ -1187,22 +1983,203 @@ static void dump_batch(void)
      tp_dump_drawn(t->rec, area, st.clamp, st.blend, st.depth != 0, rep);
  }
  
@@ -3289,7 +3345,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  static int culled(const TVert *a, const TVert *b, const TVert *c)
  {
      float cross;
-@@ -1213,13 +2185,44 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
+@@ -1213,13 +2190,44 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
      return st.cull == 1 ? cross < 0.0f : cross >= 0.0f;
  }
  
@@ -3334,7 +3390,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  }
  
  static void tri(const TVert *a, const TVert *b, const TVert *c)
-@@ -1285,10 +2288,11 @@ static int save_buffer(int phys, const char *path)
+@@ -1285,10 +2293,11 @@ static int save_buffer(int phys, const char *path)
          return 0;
      resolve(phys);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(phys));
@@ -3348,7 +3404,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      if (s != NULL) {
          ok = SDL_SavePNG(s, path);
          if (!ok)
-@@ -1338,9 +2342,16 @@ int sdlv_save_front(const char *path)
+@@ -1338,9 +2347,16 @@ int sdlv_save_front(const char *path)
  }
  #endif
  
@@ -3365,7 +3421,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  
      glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
      client_size(&cw, &ch);
-@@ -1366,17 +2377,34 @@ static void present(void)
+@@ -1366,17 +2382,34 @@ static void present(void)
      glClearColor(0, 0, 0, 1);
      glClear(GL_COLOR_BUFFER_BIT);
      glViewport((cw - vw) / 2, (ch - vh) / 2, vw, vh);
@@ -3400,7 +3456,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      if (!g_hosted)                  /* nobody reads them; in the SDL build the exe does */
          SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
      bind_target();
-@@ -1441,6 +2469,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
+@@ -1441,6 +2474,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
      return 0;
  }
  
@@ -3423,7 +3479,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
  /* ---- exports ---- */
  
  static void setup_about(void)
-@@ -1504,6 +2548,18 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1504,6 +2553,18 @@ EXPORT int __stdcall THRASH_init(void)
          g_log = SDL_IOFromFile(buf, "w");
      if (cfg("VSYNC", buf, sizeof(buf)) != NULL)
          g_vsync = atoi(buf);
@@ -3442,7 +3498,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      if (cfg("DUMP", buf, sizeof(buf)) != NULL) {
          scopy(g_dump_dir, buf, sizeof(g_dump_dir));
          SDL_CreateDirectory(g_dump_dir);
-@@ -1512,12 +2568,31 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1512,12 +2573,31 @@ EXPORT int __stdcall THRASH_init(void)
          g_dump_every = atoi(buf);
      if (cfg("SCALE", buf, sizeof(buf)) != NULL && atoi(buf) >= 0)
          g_scale_cfg = atoi(buf);
@@ -3475,7 +3531,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      if (cfg("ALPHA_TO_COVERAGE", buf, sizeof(buf)) != NULL)
          g_a2c = atoi(buf) != 0;
      if (cfg("SMOOTH_IMAGES", buf, sizeof(buf)) != NULL)
-@@ -1556,12 +2631,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1556,12 +2636,14 @@ EXPORT int __stdcall THRASH_init(void)
      fail("builtin: not in the x87 build of x86-64 (use the null driver, or the build with SSE)");
      return 0;
  #endif
@@ -3490,7 +3546,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      g_ctx = SDL_GL_CreateContext(g_win);
      if (g_ctx == NULL) {
          fail("SDL_GL_CreateContext: %s", SDL_GetError());
-@@ -1572,12 +2649,37 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1572,12 +2654,37 @@ EXPORT int __stdcall THRASH_init(void)
      g_gl_thread = SDL_GetCurrentThreadID();
      if (!gl_setup())
          return 0;
@@ -3528,7 +3584,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_maxtex);
      if (g_maxtex > TP_MAX_SIZE)
          g_maxtex = TP_MAX_SIZE;
-@@ -1585,6 +2687,22 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1585,6 +2692,22 @@ EXPORT int __stdcall THRASH_init(void)
          g_texfmts |= 1 << TP_BC1 | 1 << TP_BC3;
      if (SDL_GL_ExtensionSupported("GL_ARB_texture_compression_bptc"))
          g_texfmts |= 1 << TP_BC7;
@@ -3551,7 +3607,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      if (g_aniso > 0 && SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
          GLint lim = 1;
          glGetIntegerv(GL_MAX_ANISO_LIMIT, &lim);
-@@ -1592,10 +2710,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1592,10 +2715,14 @@ EXPORT int __stdcall THRASH_init(void)
              g_aniso = lim;
          g_aniso_ok = 1;
      }
@@ -3566,7 +3622,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      lg("init ok (SDL %d.%d.%d, vsync %d)", SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_MICRO_VERSION, g_vsync);
      return 1;
  }
-@@ -1606,8 +2728,20 @@ EXPORT int __stdcall THRASH_setvideomode(int mode, int nbuf, int zbuf)
+@@ -1606,8 +2733,20 @@ EXPORT int __stdcall THRASH_setvideomode(int mode, int nbuf, int zbuf)
      if (mode < 1 || mode > NMODES || !on_gl_thread())
          return 0;
      flush();
@@ -3587,7 +3643,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      g_mode = mode;
      set_defaults(zbuf);
      g_clip[0] = g_clip[1] = 0;
-@@ -1624,14 +2758,18 @@ static GLuint tex_new(int w, int h)
+@@ -1624,14 +2763,18 @@ static GLuint tex_new(int w, int h)
      int lv = 0;
  
      glGenTextures(1, &id);
@@ -3608,7 +3664,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      return id;
  }
  
-@@ -1659,6 +2797,10 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
+@@ -1659,6 +2802,10 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
      t->h = h;
      t->fmt = fmt;
      t->cutout = 0;
@@ -3619,7 +3675,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      t->cut_id = 0;
      t->hash = 0;
      t->hd = NULL;
-@@ -1673,15 +2815,86 @@ static void tex_upload(GLuint id, int w, int h)
+@@ -1673,16 +2820,87 @@ static void tex_upload(GLuint id, int w, int h)
  {
      int lv = 0;
  
@@ -3657,10 +3713,10 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +            glTexImage2D(GL_TEXTURE_2D, ++lv, GL_RGBA8, w, h, 0, TEX_PIXELS, GL_UNSIGNED_BYTE, NULL);
 +        }
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, lv);
-+    }
+     }
 +    t->mips = on;
-+}
-+
+ }
+ 
 +/* after a flip: the mip levels of some of the textures loaded without them, made from their level 0 as at the load */
 +static void tex_mips_step(void)
 +{
@@ -3702,13 +3758,14 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +    if (done != 0 && g_mip_next >= g_ntex) {
 +        lg("mip levels made for %u textures already loaded", done);
 +        done = 0;
-     }
- }
++    }
++}
 +#endif
- 
++
  static TPainted *g_painted;
  static int g_npainted, g_cappainted;
-@@ -1787,9 +3000,22 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
+ 
+@@ -1787,9 +3005,22 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
          return 0;
      }
      flush();
@@ -3731,7 +3788,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      tex_upload(t->id, t->w, t->h);
      if (t->cutout && g_a2c != 0 && g_msaa > 1) {
          if (t->cut_id == 0)
-@@ -1808,6 +3034,7 @@ EXPORT int __stdcall THRASH_treset(void)
+@@ -1808,6 +3039,7 @@ EXPORT int __stdcall THRASH_treset(void)
      if (!on_gl_thread())
          return 1;
      flush();
@@ -3739,7 +3796,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      tp_dump_write();
      for (i = 0; i < g_ntex; i++)
          if (g_tex[i].id)
-@@ -1824,7 +3051,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1824,7 +3056,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
  {
      float f;
  
@@ -3753,7 +3810,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      switch (state) {
      case 1:
          if (!g_ready) { st.tex = v; return 1; }
-@@ -1853,6 +3086,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1853,6 +3091,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          if (v < 0 || v > 2)
              return 0;
          CHANGE(filter, v);
@@ -3764,7 +3821,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
          if (v != 0)
              image_end();
          return 1;
-@@ -1873,10 +3110,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1873,10 +3115,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
              f = 1.0f / v;
          else
              memcpy(&f, &v, 4);
@@ -3777,7 +3834,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
          return 1;
      case 0x10:
          st.linewidth = (float)v;
-@@ -1891,7 +3128,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1891,7 +3133,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          if (v == 0 || v == 1)
              CHANGE(fogon, v);
          else if (v == 2 || v == 4 || v == 8)
@@ -3786,7 +3843,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
          else
              return 0;
          return 1;
-@@ -1914,7 +3151,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1914,7 +3156,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
      case 0x28:
          if (v < 0 || v > 7)
              return 0;
@@ -3795,7 +3852,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
          return 1;
      case 0x2e: case 0x65:
          memcpy(&f, &v, 4);
-@@ -1928,10 +3165,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1928,10 +3170,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          CHANGE(blend, v);
          return 1;
      case 0x39: case 0x6a:
@@ -3808,7 +3865,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      return 0;   /* as the hardware drivers: 0x25 (no poll timer), software-only states, unknown */
  }
  
-@@ -1950,8 +3188,10 @@ EXPORT int __stdcall THRASH_window(int n)
+@@ -1950,8 +3193,10 @@ EXPORT int __stdcall THRASH_window(int n)
  {
      if (n < 0 || n > 2)
          return 0;
@@ -3820,7 +3877,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      g_cur_win = n;
      return 1;
  }
-@@ -1963,13 +3203,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
+@@ -1963,13 +3208,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
      flush();
      bind_target();
      if (g_clip[2] > g_clip[0] && g_clip[3] > g_clip[1]) {
@@ -3850,7 +3907,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
          glDisable(GL_SCISSOR_TEST);
      }
      return 1;
-@@ -1991,6 +3247,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
+@@ -1991,6 +3252,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
      if (!on_gl_thread())
          return 1;
      flush();
@@ -3886,7 +3943,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      t = g_phys[1];
      g_phys[1] = g_phys[2];
      g_phys[2] = t;
-@@ -2026,7 +3311,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
+@@ -2026,7 +3316,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
      flush();
      lock_toggle(1);
      read_game(g_phys[w], 0, 0, g_W, g_H);
@@ -3895,7 +3952,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      memcpy(g_lockorig[w], g_lockbuf[w], (size_t)g_W * g_H * 2);
      bind_target();
      g_locked = w;
-@@ -2064,13 +3349,20 @@ static int rect_ok(int x, int y, int w, int h)
+@@ -2064,13 +3354,20 @@ static int rect_ok(int x, int y, int w, int h)
  EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
  {
      int win = g_cur_win == 2 ? 2 : 1;
@@ -3917,28 +3974,41 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
      bind_target();
      lock_toggle(0);
      {
-@@ -2092,6 +3384,73 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+@@ -2092,6 +3389,148 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
      return 1;
  }
  
 +#ifdef NFS4_GLES
-+/* the 2x2 pixels that the lens flare reads at the end of a frame and uses in the next one. Reading them there waits for
-+   the GPU to draw the whole frame (6 to 10 ms at 1280x720 on the TG5040): they are copied aside, in order with the
-+   drawing, and read when the game wants them, with the frame done. Same pixels.
-+   SDL3THRASH_LATE_READ: 0 reads them at once, 2 does both and compares (tests) */
-+static GLuint g_late_fbo, g_late_tex;
-+static int g_late = -1;
++/* the 2x2 pixels that the lens flare reads at the end of a frame and uses in the next ones. Reading them there waits for
++   the GPU to draw the whole frame (6 to 10 ms at 1280x720 on the TG5040), and so did reading them in the next frame: the
++   GPU is still at it. They are copied into a buffer, in order with the drawing, and a fence tells when they are there;
++   until then the game keeps the glow it had. Same pixels, some frames later.
++   SDL3THRASH_LATE_READ: 0 reads them at once; 1 waits for them in the next frame (the headless mode: the same picture in
++   every run); 2 as 1, and compares with 0 (tests); 3 does not wait;
++   4 as 3, with the pixels never there before 4 frames, and 5 as 4 without the buffer (tests) */
++static GLuint g_late_fbo, g_late_tex, g_late_pbo;
++static void *g_late_sync;
++static int g_late = -1, g_late_direct;       /* direct: the pixels stay in the texture until the fence, no buffer */
++static unsigned int g_late_flip;
 +static unsigned short g_late_now[4];
++static struct { Uint64 begin, end, worst_begin, worst_end; unsigned int calls, bad, flips; } g_late_st;
 +
 +int sdlv_sample_begin(int x, int y)
 +{
 +    int win = g_cur_win == 2 ? 2 : 1;
-+    Uint64 t0 = SDL_GetTicksNS();
++    Uint64 t0 = SDL_GetTicksNS(), dt;
 +
 +    if (g_late < 0) {
 +        char buf[8];
 +
-+        g_late = cfg("LATE_READ", buf, sizeof(buf)) != NULL ? atoi(buf) : 1;
++#ifdef NFS4_HEADLESS
++        g_late = 1;
++#else
++        g_late = 3;
++#endif
++        if (cfg("LATE_READ", buf, sizeof(buf)) != NULL)
++            g_late = atoi(buf);
++        g_late_direct = g_late == 5;
 +    }
 +    if (g_late == 0 || !on_gl_thread() || g_fbo[0] == 0 || !rect_ok(x, y, 2, 2))
 +        return 0;
@@ -3956,34 +4026,96 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..cfd771d184cbca5423ad88fd66018574
 +            bind_target();
 +            return 0;
 +        }
++        glGenBuffers(1, &g_late_pbo);
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, g_late_pbo);
++        glBufferData(GL_PIXEL_PACK_BUFFER, 16, NULL, GL_STREAM_READ);
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 +    }
 +    resolve(g_phys[win]);
 +    glDisable(GL_SCISSOR_TEST);
 +    glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(g_phys[win]));
 +    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_late_fbo);
 +    glBlitFramebuffer(rx(x), ry(y), rx(x + 2), ry(y + 2), 0, 0, 2, 2, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    if (!g_late_direct) {
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, g_late_fbo);
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, g_late_pbo);
++        glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    }
++    if (g_late_sync != NULL)
++        glDeleteSync(g_late_sync);
++    g_late_sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++    g_late_flip = (unsigned int)g_flips;
 +    bind_target();
-+    g_stat.read += SDL_GetTicksNS() - t0;
++    dt = SDL_GetTicksNS() - t0;
++    g_stat.read += dt;
 +    g_stat.reads++;
++    g_late_st.begin += dt;
++    g_late_st.worst_begin = SDL_max(g_late_st.worst_begin, dt);
 +    return 1;
 +}
 +
++/* 1: px has the pixels; 0: they are lost; -1: not there yet */
 +int sdlv_sample_end(unsigned short *px)
 +{
-+    static unsigned int calls, bad;
-+    Uint64 t0 = SDL_GetTicksNS();
++    Uint64 t0 = SDL_GetTicksNS(), dt;
++    const unsigned char *p;
++    GLenum r;
++    int i, ok = 1;
 +
 +    if (g_late_fbo == 0 || !on_gl_thread())
 +        return 0;
-+    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_late_fbo);
-+    read_565(0, 0, 2, 2, px);
-+    bind_target();
-+    g_stat.read += SDL_GetTicksNS() - t0;
-+    calls++;
++    if (g_late_sync != NULL) {
++        /* half a second without an answer: wait for it */
++        int wait = g_late < 3 || (unsigned int)g_flips - g_late_flip > 30;
++
++        if (g_late > 3 && (unsigned int)g_flips - g_late_flip < 4)
++            return -1;
++        r = glClientWaitSync(g_late_sync, wait ? GL_SYNC_FLUSH_COMMANDS_BIT : 0, wait ? 1000000000u : 0);
++        if (r != GL_ALREADY_SIGNALED && r != GL_CONDITION_SATISFIED && !wait) {
++            g_stat.read += SDL_GetTicksNS() - t0;
++            return -1;
++        }
++        glDeleteSync(g_late_sync);
++        g_late_sync = NULL;
++    }
++    if (g_late_direct) {
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, g_late_fbo);
++        read_565(0, 0, 2, 2, px);
++        bind_target();
++    } else {
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, g_late_pbo);
++        p = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, 16, GL_MAP_READ_BIT);
++        if (p != NULL) {
++            for (i = 0; i < 4; i++, p += 4)     /* as read_565 */
++                px[i] = (unsigned short)(((p[0] * 31u + 127) / 255) << 11 | ((p[1] * 63u + 127) / 255) << 5
++                                         | (p[2] * 31u + 127) / 255);
++            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
++        }
++        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        ok = p != NULL;
++    }
++    dt = SDL_GetTicksNS() - t0;
++    g_stat.read += dt;
++    g_late_st.end += dt;
++    g_late_st.worst_end = SDL_max(g_late_st.worst_end, dt);
++    g_late_st.flips += (unsigned int)g_flips - g_late_flip;
++    g_late_st.calls++;
++    if (!ok)
++        return 0;
 +    if (g_late == 2 && memcmp(px, g_late_now, sizeof(g_late_now)) != 0)
-+        bad++;
-+    if (calls <= 3 || calls % 256 == 0 || (g_late == 2 && calls % 16 == 0))
-+        lg("late read %u (flip %lu): first pixel %04x; %u differ", calls, (unsigned long)g_flips, px[0], bad);
++        g_late_st.bad++;
++    if (g_late_st.calls <= 3 || g_late_st.calls % 64 == 0 || (g_late == 2 && g_late_st.calls % 16 == 0))
++        lg("late read %u (flip %lu, mode %d): first pixel %04x; %u differ; asked in %.2f ms (worst %.2f), read in %.2f (worst %.2f), %.1f frames later",
++           g_late_st.calls, (unsigned long)g_flips, g_late, px[0], g_late_st.bad, g_late_st.begin * 1e-6 / g_late_st.calls,
++           g_late_st.worst_begin * 1e-6, g_late_st.end * 1e-6 / g_late_st.calls, g_late_st.worst_end * 1e-6,
++           (double)g_late_st.flips / g_late_st.calls);
++    if (g_late == 3 && !g_late_direct && g_late_st.calls == 16 && g_late_st.begin > 16 * 3000000ull) {
++        lg("late read: the driver waits in the copy to the buffer (%.2f ms); reading the texture after the fence",
++           g_late_st.begin * 1e-6 / 16);
++        g_late_direct = 1;
++        memset(&g_late_st, 0, sizeof(g_late_st));
++    }
 +    return 1;
 +}
 +#endif

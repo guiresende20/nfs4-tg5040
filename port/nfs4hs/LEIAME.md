@@ -37,6 +37,8 @@ Filtro, MSAA e HUD 16:9 vêm desligados. Ligue um de cada vez e confira a veloci
 - **HUD Corrida** (`4:3` / `16:9`): move velocímetro, minimapa e indicadores laterais para os cantos da tela 16:9 sem esticar os mostradores.
 - **Vibração** (`DESL` / `25%` / `50%` / `75%` / `100%`): força do motor. Depois de mudada aqui, vale no lugar da linha
   `vibracao` do `controles.txt`.
+- **Acelerador analógico** (`SUAVE` / `NORMAL` / `RAPIDO`): quanto empurrar o analógico direito para acelerar tudo: 80%, 60% ou
+  40% do curso. Com câmbio automático, o jogo só sobe de marcha com o acelerador acima de 90%.
 - **Contador FPS** (`DESL` / `LIG`): mesmo atalho de **L + Select**.
 
 Pacotes de texturas HD em `Data/Textures/` também aceitam texturas comprimidas em **ASTC** (`.ktx` com mipmaps ou `.astc`),
