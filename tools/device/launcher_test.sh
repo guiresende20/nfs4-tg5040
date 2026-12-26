@@ -25,6 +25,8 @@ bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "jogo incompleto: diz o que falta" 
 mkdir "$G/gamedata/DATA/CARS"
 bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "corrida em tela inteira" "RODOU em $G/gamedata render=640x480 fxaa=0 wide=1 driver=tg5040 mapa=mapa-falso lib=$G/libs.aarch64" "$G/log.txt"
 ok "controles: padrao" "confirmar=a voltar=b pausa=start gatilhos=1" "$G/log.txt"
+ok "pedais: ligados sem a linha" "pedais=1 zona_morta=12" "$G/log.txt"
+ok "vibracao: padrao" "vibracao: 100 motor=nenhum" "$G/log.txt"
 printf "# x\r\nconfirmar = B\r\nvoltar=a\r\ngatilhos = eixo\r\n" > "$G/controles.txt"
 bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "controles: trocados" "confirmar=b voltar=a pausa=start gatilhos=0" "$G/log.txt"
 bash "$T/roms/ports/NFS4 Diagnostico.sh"; ok "diagnostico" "RODOU em $G render=640x480 fxaa=0 wide= driver=tg5040" "$G/diagnostico/render.txt"
@@ -33,4 +35,8 @@ cmp -s "$G/cover.png" "$I/NFS4 High Stakes.png" && grep -q minha "$I/NFS4 Diagno
 rm "$I"/*; bash "$T/roms/ports/NFS4 Diagnostico.sh"; [ -s "$I/NFS4 High Stakes.png" ] && [ -s "$I/NFS4 Diagnostico.png" ] && echo "ok   capa: pelo diagnostico" || { echo "FALHA capa diagnostico"; rc=1; }
 L=$G/gamedata; rm -f "$L"/nfs4_sdl*.log; for i in 1 2 3 4 5; do echo "vez $i" > "$L/nfs4_sdl.log"; bash "$T/roms/ports/NFS4 High Stakes.sh"; done
 [ "$(cat "$L/nfs4_sdl_1.log" "$L/nfs4_sdl_2.log" "$L/nfs4_sdl_3.log" | tr '\n' ,)" = "vez 5,vez 4,vez 3," ] && echo "ok   registros anteriores guardados" || { echo "FALHA registros"; ls "$L"; rc=1; }
+# o spruce encerra um port com TERM na sessão inteira: o lançador espera o jogo e chega ao fim
+printf '#!/bin/bash\ntrap "echo JOGO SAIU; exit 0" TERM\nfor i in 1 2 3 4 5 6 7 8 9; do sleep 0.3; done\n' > "$G/nfs4_sdl"
+setsid bash "$T/roms/ports/NFS4 High Stakes.sh" & s=$!; sleep 1; kill -TERM -$s 2>/dev/null; wait $s
+ok "encerrar: o jogo sai" "JOGO SAIU" "$G/log.txt"; ok "encerrar: o lancador termina" "saida 0" "$G/log.txt"
 exit $rc

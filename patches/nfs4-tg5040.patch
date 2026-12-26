@@ -306,6 +306,31 @@ index bb4fbfbb4b46b0774291a1d5dd291fee546331be..11d4a1ca327f7899000f4a5bcfc247ee
              if (input_get_key_state(0xf) == 0) {
                  if ((int)st[0] < 0x7f)
                      g_nav_bits |= 4;
+diff --git a/src/game/input/seg112_ctrlpoll.c b/src/game/input/seg112_ctrlpoll.c
+index eb29f85ada2a819b9d03cec8fff6c6394cc4ce72..6f1ef0ed75549bf3ff4e6c9c93d3db0a04acfbfe 100644
+--- a/src/game/input/seg112_ctrlpoll.c
++++ b/src/game/input/seg112_ctrlpoll.c
+@@ -3,6 +3,9 @@
+ #include "nfs4.h"
+ #include <stdio.h>
+ #include <string.h>
++#ifdef NFS4_GLES
++#include "sdl_plat.h"
++#endif
+ 
+ /* binding word: low byte = device kind (index into g_bind_fns, 0 = unused, 4 = keyboard),
+    bits 28.. = device id */
+@@ -171,6 +174,10 @@ void ctrlpoll_poll_inputs(void)
+             bind++;
+         }
+         out[3] = buttons | code;
++#ifdef NFS4_GLES
++        if (player == 0)
++            sdlp_pad_pedals(out);
++#endif
+         out += 4;
+         if (g_conntype != 1) {
+             bind += 15;
 diff --git a/src/game/input/seg113_ctrlpreset.c b/src/game/input/seg113_ctrlpreset.c
 index be2cba7d41bdde6e0e754e8bc06c1908a3af6ac1..41ef2cedc4f1acc2859a1e643a20d4e9035e02b5 100644
 --- a/src/game/input/seg113_ctrlpreset.c
@@ -363,6 +388,88 @@ index be2cba7d41bdde6e0e754e8bc06c1908a3af6ac1..41ef2cedc4f1acc2859a1e643a20d4e9
          } else if (ctrlpreset_apply_named_device(two_player, i) == 0) {
              unsigned int type = DEV_TYPE(i);
              if (type < 2)
+diff --git a/src/game/render/seg059_render.c b/src/game/render/seg059_render.c
+index 84c212dc8957ac1487840c5b7697e88380be84c1..2475d4386489d274663dd5211203d98ff5427daf 100644
+--- a/src/game/render/seg059_render.c
++++ b/src/game/render/seg059_render.c
+@@ -2,6 +2,10 @@
+    16bpp shade tables, quad subdivision and the draw-list command handlers (quads, triangles,
+    lines, setstate), pixel sampling, frame present helpers. */
+ #include "nfs4.h"
++#ifdef NFS4_GLES
++#include "sdl_video.h"
++#define SAMPLE_LATE 0xff000000u     /* g_render_sampled_pixel_rgb (24 bits): the pixels are still in the driver */
++#endif
+ 
+ /* ---- globals ---------------------------------------------------------------------------- */
+ 
+@@ -1140,6 +1144,26 @@ void render_update_pixel_sample_enable(void)
+     }
+ }
+ 
++#ifdef NFS4_GLES
++/* the value of g_render_sampled_pixel_rgb, with the read that render_sample_screen_pixel left for later */
++unsigned int render_sampled_pixel(void)
++{
++    unsigned short p[4];
++    unsigned int r, g, b;
++
++    if ((unsigned int)g_render_sampled_pixel_rgb != SAMPLE_LATE)
++        return g_render_sampled_pixel_rgb;
++    g_render_sampled_pixel_rgb = 0;
++    if (sdlv_sample_end(p)) {           /* the average of the 16-bit case below */
++        r = ((p[1] >> 11 & 0x1f) + (p[0] >> 11 & 0x1f) + (p[2] >> 11 & 0x1f) + (p[3] >> 11 & 0x1f)) * 2;
++        g = ((p[1] >> 7 & 0x1f) + (p[0] >> 7 & 0x1f) + (p[2] >> 7 & 0x1f) + (p[3] >> 7 & 0x1f)) * 2;
++        b = ((p[1] & 0x1f) + (p[0] & 0x1f) + (p[2] & 0x1f) + (p[3] & 0x1f)) * 2;
++        g_render_sampled_pixel_rgb = (g & 0xff) << 8 | (r & 0xff) << 16 | (b & 0xff);
++    }
++    return g_render_sampled_pixel_rgb;
++}
++#endif
++
+ /* reads a 2x2 block at the sample position and stores the average rgb in g_sample_rgb */
+ /* 0x46ca20 */
+ void render_sample_screen_pixel(void)
+@@ -1161,6 +1185,12 @@ void render_sample_screen_pixel(void)
+     if (0.0f > g_sample_x || 0.0f > g_sample_y || (float)(rw - 2) < g_sample_x ||
+         (float)(ry - 2) < g_sample_y)
+         return;
++#ifdef NFS4_GLES
++    if (DAT_008539ac == 0x10 && sdlv_sample_begin(cc_fistp(g_sample_x), cc_fistp(g_sample_y))) {
++        g_render_sampled_pixel_rgb = SAMPLE_LATE;
++        return;
++    }
++#endif
+     if (DAT_008539ac == 0x10) {
+         for (i = 0; i < 8; i++)
+             ((unsigned int *)buf16)[i] = (&g_sample_buf16a)[i];
+diff --git a/src/game/render/seg114_glow.c b/src/game/render/seg114_glow.c
+index d4aaa20f548cbfcca0f048039bd8a533541e72e7..3563fa8f5e6cbf972fc78e79664e1fa2e07c68b2 100644
+--- a/src/game/render/seg114_glow.c
++++ b/src/game/render/seg114_glow.c
+@@ -605,6 +605,10 @@ static void glow_flare_node(unsigned char *n, void *link, void *material)
+     NODE_HDR(n)->verts[3] = n + RP_BODY(0xa0);
+ }
+ 
++#ifdef NFS4_GLES
++unsigned int render_sampled_pixel(void);       /* seg059 */
++#endif
++
+ /* sun flare at screen position (x, y), only for a bright sky pixel: a disc-like quad plus 20 lens-flare
+    quads along the line through the screen centre.  idx = base colour (ARGB), scale = flare size. */
+ /* 0x4e41b0 */
+@@ -618,7 +622,11 @@ void glow_queue_sun_flare(unsigned int idx, float x, float y, float scale)
+     unsigned int *v;
+     int *p1, *p2;
+ 
++#ifdef NFS4_GLES
++    rgb = render_sampled_pixel();
++#else
+     rgb = g_render_sampled_pixel_rgb;
++#endif
+     if (g_conntype == 1 || g_cam_dirty != 0 || rgb == 0 ||
+         ((int)rgb >> 16 & 0xff) < 0xe0 || ((int)rgb >> 8 & 0xff) < 0xe0 || (rgb & 0xff) < 0xc8)
+         return;
 diff --git a/src/game/render/seg140_rframe.c b/src/game/render/seg140_rframe.c
 index 09607bcc44afd418ad268e0c671447c886723e7a..ad6bc5e98377ea263f00ac9127c159b68cef4894 100644
 --- a/src/game/render/seg140_rframe.c
@@ -526,10 +633,10 @@ index e3f81dd695c2fb4df1623a13b64d0b38e59f1300..e5f4781e3fc1cd73c4b1b5630f2a312d
      return fov;
  }
 diff --git a/src/include/platform/sdl_plat.h b/src/include/platform/sdl_plat.h
-index 1885695215a864c1c71effd6c19e129e85963192..69685c0e760f3d1896712996dbafa6f04b37cb3a 100644
+index 1885695215a864c1c71effd6c19e129e85963192..297d73982427d2ee73dd09d25507e6ae3910b0fa 100644
 --- a/src/include/platform/sdl_plat.h
 +++ b/src/include/platform/sdl_plat.h
-@@ -77,6 +77,13 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
+@@ -77,6 +77,14 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
  int sdlp_joy_prop(int dev, int axis, int saturation, int *value, int set);
  /* the DIJOYSTATE (0x50 bytes) of a controller; 0 when it is gone */
  int sdlp_joy_state(int dev, unsigned int *st);
@@ -538,16 +645,17 @@ index 1885695215a864c1c71effd6c19e129e85963192..69685c0e760f3d1896712996dbafa6f0
 +   race: the game reads the controllers for the race now, paused or not; capture: the controls screen waits for a button */
 +void sdlp_pad_race(int paused);
 +void sdlp_pad_capture(void);
++void sdlp_pad_pedals(unsigned char *in);       /* the right stick on the {steer, throttle, brake, commands} of the player 1 */
 +int sdlp_widescreen(void);                     /* [SDL] Widescreen: the race in a 16:9 mode */
 +#endif
  
  /* ---- force feedback as gamepad rumble (spec R05 T04, docs/platform/rumble.md) ----
     seg060's DirectInput force feedback calls, from the game thread. A gamepad with rumble gets the force feedback
 diff --git a/src/include/platform/sdl_video.h b/src/include/platform/sdl_video.h
-index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..b56e1c74e8dd91d926e52a7d7de67f20fa14a069 100644
+index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..1d7ee3fb38a0f047d353a11fa3842dcf4468c2eb 100644
 --- a/src/include/platform/sdl_video.h
 +++ b/src/include/platform/sdl_video.h
-@@ -24,6 +24,14 @@ void sdlv_tex_reload(void);
+@@ -24,6 +24,17 @@ void sdlv_tex_reload(void);
  /* the frame the game has just drawn, before its flip, as a PNG (spec A13, --shot); 0 when it could not be written.
     Only on the main thread, with the driver running */
  int sdlv_save_frame(const char *path);
@@ -555,6 +663,9 @@ index 800c1764a173a5a5135149b776c5c8cf8d97ffc7..b56e1c74e8dd91d926e52a7d7de67f20
 +void sdlv_gl_attributes(void);                 /* before the window is made: the OpenGL ES 3.0 context */
 +int screen_find_wide_mode(int mode);           /* seg150: the 16:9 mode of the driver, or mode */
 +void sdlv_native(int on);                      /* the next race mode is drawn at the size of the screen, not at RENDER */
++int sdlv_sample_begin(int x, int y);           /* put aside the 2x2 game pixels at x, y of the window; 0 = not done */
++int sdlv_sample_end(unsigned short *px);       /* those pixels, 565, any time later */
++void sdlv_fps_toggle(void);                    /* the FPS counter on the screen, from any thread */
 +int sdlv_wide(void);                           /* the mode is 16:9 */
 +int sdlv_flat(int on);                         /* 16:9: 1 = what is drawn next is 2D (HUD, menus), kept in the 4:3 middle;
 +                                                  0 = the view of the race, the whole width. Returns the value before */
@@ -608,10 +719,10 @@ index 3653776df05bedb2ef45a8dc71857af8832607cb..024a09d64738898c59c321ad23b2059f
      X(void, glCompileShader, (GLuint)) \
      X(void, glCompressedTexImage2D, (GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) \
 diff --git a/src/platform/sdl_plat.c b/src/platform/sdl_plat.c
-index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00bdf2ccac3 100644
+index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..f29d939dc434484a413ea6d0acd3a3d0d6376d59 100644
 --- a/src/platform/sdl_plat.c
 +++ b/src/platform/sdl_plat.c
-@@ -21,6 +21,12 @@
+@@ -21,6 +21,18 @@
                                 at the start of every race. Pause/Break turns it off and on in the race (with
                                 AutoDrive=0 it turns mode 2 on)
       AutoDriveTune=k=v;k=v     the controller of mode 2 (src/runtime/autodrive.c, ad_tune)
@@ -620,11 +731,29 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +     PadConfirm=b PadBack=a    GLES build: buttons of Enter, Esc and pause (a b x y l r select start; default a, b, start)
 +     PadPause=start
 +     PadTriggers=0             GLES build: L2 and R2 together on the Z axis, as DirectInput, not as buttons 10 and 11
-+     PadTest=<file>            GLES build: a virtual pad that plays the lines "<ms> <button> <0|1>" (tests)
++     PadPedals=0               GLES build: the right stick is only what the controls say, not also the pedals
++     PadPedalDead=12           GLES build: the dead zone of the pedals on the right stick, percent
++     PedalLog=1                GLES build: log what the race gets from the pedals
++     PadTest=<file>            GLES build: a virtual pad that plays the lines "<ms> <button> <0|1>" (tests);
++                               leftx, lefty, rightx and righty take -100 to 100
++     Motor=<file>              GLES build: the vibration motor of the handheld, a file that takes 1 and 0 (a GPIO of sysfs)
++     SleepFlag=<file>          GLES build: a file that exists from just before the system sleeps: the race pauses
       Rumble=0                  no force feedback: gamepads without the force feedback flag (default 1: the game's
                                 effects as rumble, spec R05, docs/platform/rumble.md)
       RumbleGain=100            strength of the rumble, percent (on top of the game's own force feedback settings)
-@@ -378,6 +384,9 @@ void *sdlp_window_create(int fullscreen, int w, int h, const char *title)
+@@ -34,6 +46,11 @@
+ #include <stdarg.h>
+ #include <ctype.h>
+ #include <SDL3/SDL.h>
++#ifdef NFS4_GLES
++#include <fcntl.h>
++#include <time.h>
++#include <unistd.h>
++#endif
+ #include "sdl_plat.h"
+ #include "sdl_video.h"
+ #include "autodrive.h"
+@@ -378,6 +395,9 @@ void *sdlp_window_create(int fullscreen, int w, int h, const char *title)
          if (w <= 0 || h <= 0 || cfg_int("WindowWidth", 0) > 0)
              window_default_size(&w, &h);
      }
@@ -634,7 +763,55 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
      g_win = SDL_CreateWindow(title != NULL ? title : "nfs4", w, h, fl);
      if (g_win == NULL) {
          lg("SDL_CreateWindow(%dx%d, flags %#llx): %s", w, h, (unsigned long long)fl, SDL_GetError());
-@@ -791,6 +800,9 @@ static void on_event(const SDL_Event *e)
+@@ -730,6 +750,37 @@ int sdlp_mouse_poll(int mode_w, int mode_h, int *x, int *y, int *wheel, unsigned
+     return n;
+ }
+ 
++#ifdef NFS4_GLES
++static void motor_off(void);
++
++static int SDLCALL quit_guard(void *p)
++{
++    (void)p;
++    SDL_Delay(1500);                            /* the system kills the game 2 s after it asks */
++    lg("quit: the game did not end by itself");
++    motor_off();
++    _exit(0);
++    return 0;
++}
++
++/* SIGTERM and SIGINT, that SDL turns into SDL_EVENT_QUIT: the same as closing the window */
++static void on_quit(void)
++{
++    static int once;
++    SDL_Thread *t;
++
++    if (once)
++        return;
++    once = 1;
++    lg("quit: asked by the system");
++    motor_off();
++    t = SDL_CreateThread(quit_guard, "quit", NULL);
++    if (t != NULL)
++        SDL_DetachThread(t);
++    q_put(0x10, 0, 0, 0);                       /* WM_CLOSE */
++}
++#endif
++
+ static void on_event(const SDL_Event *e)
+ {
+     if (e->type == g_ev_post) {
+@@ -786,11 +837,19 @@ static void on_event(const SDL_Event *e)
+     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+         q_put(0x10, 0, 0, 0);                   /* WM_CLOSE */
+         break;
++#ifdef NFS4_GLES
++    case SDL_EVENT_QUIT:
++        on_quit();
++        break;
++#endif
+     default:
+         break;
      }
  }
  
@@ -644,7 +821,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
  #ifndef _WIN32
  /* spec R10b T01: NFS4SDL_TESTHANG=<s> makes the window thread spin without handling events <s> seconds after its
     first message (the test of the heartbeat of tools/debug/hang_watch.py); outside Windows only */
-@@ -844,9 +856,14 @@ int sdlp_get_message(unsigned int *m)
+@@ -844,9 +903,14 @@ int sdlp_get_message(unsigned int *m)
  #ifdef _WIN32
          if (SDL_WaitEvent(&e))
              on_event(&e);
@@ -659,7 +836,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
  #endif
      }
  }
-@@ -919,6 +936,227 @@ typedef struct {
+@@ -919,6 +983,379 @@ typedef struct {
  static Joy g_joy[16];
  static int g_njoy;
  
@@ -764,10 +941,141 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +
 +static void pad_test(void);
 +
++/* ---- the vibration motor of the handheld ----
++   Not in the pad of SDL: a GPIO that is only on or off. The strength is the part of each 10 ms that it is on. It stops
++   by itself when the time asked runs out, as SDL_RumbleGamepad; the thread sleeps while nothing vibrates. */
++static int g_motor_fd = -1, g_motor_dead;       /* dead: the game is ending, never on again */
++static SDL_SpinLock g_motor_lock;               /* one check and its write */
++static SDL_AtomicInt g_motor_duty, g_motor_until;
++static SDL_Semaphore *g_motor_sem;
++
++static int motor_put(int on)
++{
++    int ok;
++
++    SDL_LockSpinlock(&g_motor_lock);
++    ok = !on || (!g_motor_dead && SDL_GetAtomicInt(&g_motor_duty) > 0);
++    if (ok && g_motor_fd >= 0 && pwrite(g_motor_fd, on ? "1" : "0", 1, 0) != 1)
++        ok = 0;
++    SDL_UnlockSpinlock(&g_motor_lock);
++    return ok;
++}
++
++static void motor_off(void)
++{
++    SDL_LockSpinlock(&g_motor_lock);
++    g_motor_dead = 1;
++    SDL_UnlockSpinlock(&g_motor_lock);
++    motor_put(0);
++}
++
++static int SDLCALL motor_thread(void *p)
++{
++    (void)p;
++    for (;;) {
++        SDL_WaitSemaphore(g_motor_sem);
++        for (;;) {
++            int d = SDL_GetAtomicInt(&g_motor_duty);
++
++            if (d <= 0 || (int)SDL_GetTicks() - SDL_GetAtomicInt(&g_motor_until) >= 0 || !motor_put(1))
++                break;
++            SDL_DelayNS((Uint64)d * 100000);
++            if (d < 100) {
++                motor_put(0);
++                SDL_DelayNS((Uint64)(100 - d) * 100000);
++            }
++        }
++        motor_put(0);
++    }
++    return 0;
++}
++
++static int motor_open(void)
++{
++    static int tried;
++    char buf[260];
++    const char *path;
++    SDL_Thread *t;
++
++    if (tried)
++        return g_motor_fd >= 0;
++    tried = 1;
++    path = cfg("Motor", buf, sizeof(buf));
++    if (path == NULL || path[0] == 0)
++        return 0;
++    g_motor_fd = open(path, O_WRONLY | O_CLOEXEC);
++    g_motor_sem = SDL_CreateSemaphore(0);
++    t = g_motor_fd >= 0 && g_motor_sem != NULL ? SDL_CreateThread(motor_thread, "motor", NULL) : NULL;
++    if (t == NULL) {
++        lg("motor: %s does not open", path);
++        if (g_motor_fd >= 0)
++            close(g_motor_fd);
++        g_motor_fd = -1;
++        return 0;
++    }
++    SDL_DetachThread(t);
++    atexit(motor_off);
++    lg("motor: %s", path);
++    return 1;
++}
++
++/* the two motors of a gamepad on the only one: the stronger. The weakest tenth is nothing (the engine at low revs would
++   buzz the whole race), and above it the motor gets enough to turn */
++static void motor_rumble(SDL_Gamepad *pad, Uint16 lo, Uint16 hi, Uint32 ms)
++{
++    int v = (lo > hi ? lo : hi) * 100 / 65535;
++
++    if (g_motor_fd < 0) {
++        SDL_RumbleGamepad(pad, lo, hi, ms);
++        return;
++    }
++    SDL_SetAtomicInt(&g_motor_until, (int)(SDL_GetTicks() + ms));
++    SDL_SetAtomicInt(&g_motor_duty, v < 10 ? 0 : 35 + v * 65 / 100);
++    if (v >= 10 && SDL_GetSemaphoreValue(g_motor_sem) == 0)
++        SDL_SignalSemaphore(g_motor_sem);
++}
++#define SDL_RumbleGamepad motor_rumble          /* what follows */
++
++/* 1 once when the system is about to sleep (SleepFlag) or has just woken up: the time of the system went on without the
++   clock of the game, which stops with the device */
++static int slept(Uint64 now)
++{
++    static char path[260];
++    static Uint64 next;
++    static Sint64 gap;
++    static int was = -1;
++    struct timespec b, m;
++    Sint64 g;
++    int is, r = 0;
++
++    if (now < next)
++        return 0;
++    next = now + 200;
++    if (was < 0 && cfg("SleepFlag", path, sizeof(path)) == NULL)
++        path[0] = 0;
++    is = path[0] != 0 && access(path, F_OK) == 0;
++    if (clock_gettime(CLOCK_BOOTTIME, &b) != 0 || clock_gettime(CLOCK_MONOTONIC, &m) != 0)
++        return 0;
++    g = ((Sint64)b.tv_sec - m.tv_sec) * 1000 + (b.tv_nsec - m.tv_nsec) / 1000000;
++    if (was >= 0) {
++        if (is && !was)
++            r = 1;
++        if (g - gap > 500)
++            r = 1;
++        if (r)
++            lg("sleep: %s", g - gap > 500 ? "the system slept" : "the system is going to sleep");
++    }
++    was = is;
++    gap = g;
++    return r;
++}
++
 +/* on the window thread, at every turn of its loop; returns how long it may sleep (ms) */
 +static int pad_tick(void)
 +{
-+    int want[PK_N] = {0}, i, k, any = 0, capture, race, m;
++    static Uint64 esc_until;                /* the pause that the sleep asks for */
++    static int combo;
++    int want[PK_N] = {0}, i, k, any = 0, capture, race, m, both = 0;
 +    Uint64 now = SDL_GetTicks();
 +
 +    if (g_njoy == 0 || !g_pad_menu)
@@ -775,6 +1083,13 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +    pad_test();
 +    capture = recent(&g_pad_cap_at, 300);
 +    race = recent(&g_pad_race_at, 300) && !SDL_GetAtomicInt(&g_pad_paused);
++    if (slept(now)) {
++        SDL_SetAtomicInt(&g_motor_duty, 0);
++        if (race && !capture) {
++            esc_until = now + 120;
++            lg("sleep: the race pauses");
++        }
++    }
 +    for (i = 0; i < g_njoy; i++) {
 +        SDL_Gamepad *p = g_joy[i].pad;
 +        int x, y;
@@ -785,6 +1100,8 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +        want[PK_ESC] |= (m >> SDL_GAMEPAD_BUTTON_GUIDE) & 1;
 +        if (capture)
 +            continue;
++        if ((m >> SDL_GAMEPAD_BUTTON_BACK) & 1)
++            both |= (m >> SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) & 1 ? 2 : 1;
 +        if (race) {
 +            want[PK_ESC] |= (m >> g_pad_pause) & 1;
 +            continue;
@@ -798,6 +1115,10 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +        want[PK_ENTER] |= (m >> g_pad_confirm) & 1;
 +        want[PK_ESC] |= ((m >> g_pad_back) & 1) || ((m >> g_pad_pause) & 1);
 +    }
++    if (both == 2 && combo == 0)            /* Select pressed with L down */
++        sdlv_fps_toggle();
++    combo = both;
++    want[PK_ESC] |= now < esc_until;
 +    for (k = 0; k < PK_N; k++) {
 +        static int held[PK_N];              /* seen down in another place (race, capture): no key until it is released */
 +        static int place;
@@ -828,6 +1149,8 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +    return 16;
 +}
 +
++static int g_pedals = 1, g_pedal_dz = 12, g_pedal_log;    /* the pedals on the right stick, below */
++
 +/* [SDL] PadTest: a virtual pad moved by a file, to test all this without the device */
 +static SDL_Joystick *g_vpad;
 +static struct { int ms, b, down; } g_vt[256];
@@ -848,6 +1171,10 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +            g_vt[g_vn].b = SDL_strcmp(name, "l2") == 0 ? 100 + SDL_GAMEPAD_AXIS_LEFT_TRIGGER
 +                         : SDL_strcmp(name, "r2") == 0 ? 100 + SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
 +                         : SDL_strcmp(name, "stickx") == 0 ? 100 + SDL_GAMEPAD_AXIS_LEFTX
++                         : SDL_strcmp(name, "leftx") == 0 ? 200 + SDL_GAMEPAD_AXIS_LEFTX
++                         : SDL_strcmp(name, "lefty") == 0 ? 200 + SDL_GAMEPAD_AXIS_LEFTY
++                         : SDL_strcmp(name, "rightx") == 0 ? 200 + SDL_GAMEPAD_AXIS_RIGHTX
++                         : SDL_strcmp(name, "righty") == 0 ? 200 + SDL_GAMEPAD_AXIS_RIGHTY
 +                         : (int)SDL_GetGamepadButtonFromString(name);
 +            g_vn++;
 +        }
@@ -873,11 +1200,13 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +    while (g_vi < g_vn && (Uint64)g_vt[g_vi].ms <= SDL_GetTicks()) {
 +        int b = g_vt[g_vi].b, v = g_vt[g_vi].down;
 +
-+        if (b >= 100)
++        if (b >= 200)
++            SDL_SetJoystickVirtualAxis(g_vpad, b - 200, (Sint16)(v * 32767 / 100));
++        else if (b >= 100)
 +            SDL_SetJoystickVirtualAxis(g_vpad, b - 100, b == 100 ? (Sint16)(v * 32767) : v ? 32767 : -32768);
 +        else
 +            SDL_SetJoystickVirtualButton(g_vpad, b, v != 0);
-+        lg("PadTest: %d %s", b, v ? "down" : "up");
++        lg("PadTest: %d %d", b, v);
 +        g_vi++;
 +    }
 +    SDL_UpdateJoysticks();
@@ -887,7 +1216,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
  int sdlp_joy_open_all(void)
  {
      SDL_JoystickID *ids;
-@@ -929,11 +1167,22 @@ int sdlp_joy_open_all(void)
+@@ -929,11 +1366,25 @@ int sdlp_joy_open_all(void)
          lg("headless: no controllers");
          return 0;                       /* a controller plugged in must not reach the tests */
      }
@@ -902,6 +1231,9 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +#ifdef NFS4_GLES
 +    g_pad_menu = cfg_int("PadMenu", 1);
 +    g_pad_trig = cfg_int("PadTriggers", 1);
++    g_pedals = cfg_int("PadPedals", 1);
++    g_pedal_dz = SDL_clamp(cfg_int("PadPedalDead", 12), 0, 60);
++    g_pedal_log = cfg_int("PedalLog", 0);
 +    g_pad_confirm = pad_cfg("PadConfirm", SDL_GAMEPAD_BUTTON_EAST);
 +    g_pad_back = pad_cfg("PadBack", SDL_GAMEPAD_BUTTON_SOUTH);
 +    g_pad_pause = pad_cfg("PadPause", SDL_GAMEPAD_BUTTON_START);
@@ -910,7 +1242,7 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
      ids = SDL_GetJoysticks(&n);
      for (i = 0; ids != NULL && i < n && g_njoy < 16; i++) {
          Joy *j = &g_joy[g_njoy];
-@@ -1018,6 +1267,12 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
+@@ -1018,6 +1469,12 @@ void sdlp_joy_caps(int dev, unsigned int *buttons, unsigned int *povs, unsigned
          *buttons = 0x3ff;                   /* A B X Y LB RB Back Start L3 R3 */
          *povs = 1;                          /* the d-pad */
          *axes = 0x1f;                       /* X Y Z Rx Ry */
@@ -923,18 +1255,125 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
          return;
      }
      *buttons = (unsigned int)(((Uint64)1 << mini(SDL_GetNumJoystickButtons(j), 32)) - 1);
-@@ -1101,6 +1356,10 @@ int sdlp_joy_state(int dev, unsigned int *st)
+@@ -1071,6 +1528,93 @@ static unsigned int hat_di(Uint8 h)
+     return ang[h & 15];
+ }
+ 
++#ifdef NFS4_GLES
++/* do L2 and R2 give anything between released and full? In the log after some presses */
++static void trigger_note(int lt, int rt)
++{
++    static int down, presses, mid;
++    int v = lt > rt ? lt : rt;
++
++    if (v > 1600 && v < 31000)
++        mid++;
++    if (v > 8000 && !down && ++presses == 10)
++        lg("triggers: 10 presses, %d readings between released and full%s", mid, mid == 0 ? " (digital)" : "");
++    down = v > 8000;
++}
++#endif
++
++#ifdef NFS4_GLES
++/* ---- the pedals on the right stick ----
++   Up is the throttle and down the brake, as far as the stick goes: L2 and R2 of the handheld are only on or off. They
++   add to the controls of the game, that stay as they are. The default controls have the commands of the police on this
++   stick: they need L, pressed with the stick at rest (with the stick in use L is only the L of the race). */
++static int g_pedal_cmd;                         /* a command of the police: the L that asked for it is not the shift */
++static int g_pedal_gas, g_pedal_brake;          /* 0..255, of the last poll (the thread that polls uses them too) */
++
++#define PEDAL_FULL 80                           /* percent of the stick that is the whole pedal: not all reach 100 */
++
++static int pedal_of(int v)
++{
++    int lo = g_pedal_dz * 32767 / 100, hi = PEDAL_FULL * 32767 / 100;
++
++    return v <= lo ? 0 : v >= hi ? 255 : (v - lo) * 255 / (hi - lo);
++}
++
++/* does the stick give the values between, and how far does it go? In the log after some pushes */
++static void pedal_note(int y)
++{
++    static int down, pushes, mid, up_max, down_max;
++
++    if (y < up_max) up_max = y;
++    if (y > down_max) down_max = y;
++    if ((y > 6000 && y < 24000) || (y < -6000 && y > -24000))
++        mid++;
++    if ((y > 12000 || y < -12000) && !down && ++pushes == 10)
++        lg("right stick: 10 pushes, %d readings between, up to %d%% and down to %d%%, %d%% now", mid, -up_max * 100 / 32768,
++           down_max * 100 / 32767, y * 100 / 32767);
++    down = y > 12000 || y < -12000;
++}
++
++/* the right stick of the pad 0: makes the pedals; the game sees it at rest, but with the commands of the police */
++static void pedal_read(int *x, int *y, int l)
++{
++    static int was, police;
++    int rest = SDL_abs(*x) < 10000 && SDL_abs(*y) < 10000;
++
++    g_pedal_gas = g_pedal_brake = 0;
++    if (!g_pedals)
++        return;
++    pedal_note(*y);
++    if (!l)
++        police = 0;
++    else if (!was)
++        police = rest;
++    was = l;
++    g_pedal_cmd = police && (g_pedal_cmd || !rest);     /* until L is released */
++    if (police || recent(&g_pad_cap_at, 300))   /* or the controls screen waits for an input */
++        return;
++    g_pedal_gas = pedal_of(-*y);
++    g_pedal_brake = pedal_of(*y);
++    *x = *y = 0;
++}
++
++/* in: {steer, throttle, brake, commands} of the player 1, from the controls of the game */
++void sdlp_pad_pedals(unsigned char *in)
++{
++    static int last = -1;
++    int v;
++
++    if (g_pedal_gas > in[1])
++        in[1] = (unsigned char)g_pedal_gas;
++    if (g_pedal_brake > in[2])
++        in[2] = (unsigned char)g_pedal_brake;
++    v = in[1] << 16 | in[2] << 8 | in[3];
++    if (g_pedal_log && v != last)
++        lg("pedals: %d %d cmd %02x", in[1], in[2], in[3]);
++    last = v;
++}
++#endif
++
+ int sdlp_joy_state(int dev, unsigned int *st)
+ {
+     SDL_Joystick *j = joy_of(dev);
+@@ -1078,6 +1622,10 @@ int sdlp_joy_state(int dev, unsigned int *st)
+     Joy *d;
+     int i, n, raw[8];
+ 
++#ifdef NFS4_GLES
++    if (dev == 0)
++        g_pedal_gas = g_pedal_brake = 0;
++#endif
+     if (j == NULL || !SDL_JoystickConnected(j))
+         return 0;
+     d = &g_joy[dev];
+@@ -1101,6 +1649,12 @@ int sdlp_joy_state(int dev, unsigned int *st)
          raw[2] = z < -32768 ? -32768 : z > 32767 ? 32767 : z;
          raw[3] = SDL_GetGamepadAxis(d->pad, SDL_GAMEPAD_AXIS_RIGHTX);
          raw[4] = SDL_GetGamepadAxis(d->pad, SDL_GAMEPAD_AXIS_RIGHTY);
 +#ifdef NFS4_GLES
 +        if (g_pad_trig)
 +            raw[2] = 0;
++        if (dev == 0)
++            pedal_read(&raw[3], &raw[4], SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
 +#endif
          for (i = 0; i < 5; i++)
              st[i] = axis_di(raw[i], d->dz[i], d->sat[i]);
          for (i = 0; i < 10; i++)
-@@ -1109,6 +1368,25 @@ int sdlp_joy_state(int dev, unsigned int *st)
+@@ -1109,6 +1663,43 @@ int sdlp_joy_state(int dev, unsigned int *st)
          if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) h |= SDL_HAT_RIGHT;
          if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) h |= SDL_HAT_DOWN;
          if (SDL_GetGamepadButton(d->pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) h |= SDL_HAT_LEFT;
@@ -943,6 +1382,24 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
 +            btn[10] = lt > 8000 ? 0x80 : 0;
 +            btn[11] = rt > 8000 ? 0x80 : 0;
 +        }
++        trigger_note(lt, rt);
++        {
++            static int was, hide, said;     /* Select with L down is the FPS counter, not the Select of the race
++                                               (which puts the car back on the road) */
++
++            if (!btn[6])
++                hide = 0;
++            else if (!was && btn[4])
++                hide = 1;
++            was = btn[6];
++            if (hide && !recent(&g_pad_cap_at, 300)) {
++                btn[6] = 0;
++                if (!said++)
++                    lg("pad: L and Select, the FPS counter");
++            }
++        }
++        if (dev == 0 && g_pedal_cmd && !recent(&g_pad_cap_at, 300))
++            btn[4] = 0;
 +        if (recent(&g_pad_cap_at, 300)) {   /* the button that opened the capture is not the answer */
 +            int m = SDL_GetAtomicInt(&g_pad_mask) & pad_state(d->pad);
 +
@@ -960,8 +1417,19 @@ index 53a61380bbda44183ddd03e554b27cbb13ca3ecc..86e4b8a554091b053fe6c74913eeb00b
          st[8] = hat_di(h);
          ffb_update(dev);                    /* effects that ran their duration, the renewal of a long rumble */
          return 1;
+@@ -1178,6 +1769,10 @@ int sdlp_ffb_capable(int dev)
+     if (dev < 0 || dev >= g_njoy || g_joy[dev].pad == NULL)
+         return 0;
+     ok = SDL_GetBooleanProperty(SDL_GetGamepadProperties(g_joy[dev].pad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
++#ifdef NFS4_GLES
++    if (g_ffb_cfg != 0 && dev == 0 && motor_open())
++        ok = 1;
++#endif
+     lg("controller %d: rumble %s%s", dev, ok ? "yes" : "no", ok && g_ffb_cfg == 0 ? " (off: [SDL] Rumble=0)" : "");
+     return ok && g_ffb_cfg != 0;
+ }
 diff --git a/src/platform/sdl_video.c b/src/platform/sdl_video.c
-index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac68985875910c54b3f 100644
+index 9b973b86c326e3cca771322edb2a4145ff321b4d..189328ce463921851cd9d49a4f92f7a633c7df61 100644
 --- a/src/platform/sdl_video.c
 +++ b/src/platform/sdl_video.c
 @@ -140,6 +140,9 @@ static TMode g_modes[] = {
@@ -1166,7 +1634,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      "in vec2 v_uv;\n"                          /* game pixels */
      "uniform sampler2D u_tex;\n"
      "uniform vec4 u_box;\n"                    /* first and last pixel */
-@@ -552,6 +652,68 @@ static GLuint link(const char *vs, const char *fs)
+@@ -552,6 +652,139 @@ static GLuint link(const char *vs, const char *fs)
      return p;
  }
  
@@ -1204,10 +1672,81 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
 +    return p;                                   /* u_tex stays 0, the unit in use */
 +}
 +
++/* the FPS counter: "60 FPS" over "16.7 MS", twice a second, in the corner of the window over the picture (not in the game's
++   frames). SDL3THRASH_FPS=1 starts with it */
++static SDL_AtomicInt g_fps_on;
++static struct { Uint64 since; unsigned int n; int dirty; char text[16]; } g_fps;
++
++void sdlv_fps_toggle(void)
++{
++    SDL_SetAtomicInt(&g_fps_on, !SDL_GetAtomicInt(&g_fps_on));
++}
++
++static void fps_count(Uint64 now)
++{
++    Uint64 dt = now - g_fps.since;
++
++    g_fps.n++;
++    if (dt < 500000000)
++        return;
++    if (g_fps.since != 0) {
++        SDL_snprintf(g_fps.text, sizeof(g_fps.text), "%3.0f FPS%4.1f MS", SDL_min(g_fps.n * 1e9 / (double)dt, 999.0),
++                     SDL_min(dt * 1e-6 / g_fps.n, 99.9));
++        g_fps.dirty = 1;
++    }
++    g_fps.since = now;
++    g_fps.n = 0;
++}
++
++static void color_tex(GLuint tex, int w, int h, GLint filter);
++
++#define FPS_W 29                            /* two rows of 7 characters of 3x5, with a border; at 4x it fits beside the panels */
++#define FPS_H 13
++
++/* in present(), with its program state: the window bound, no blend */
++static void fps_draw(int ch)
++{
++    static const struct { char c; unsigned short bits; } font[] = {     /* rows from the top, 3 bits each */
++        {'0', 075557}, {'1', 026227}, {'2', 071747}, {'3', 071717}, {'4', 055711}, {'5', 074717}, {'6', 074757},
++        {'7', 071111}, {'8', 075757}, {'9', 075717}, {'.', 000002}, {'F', 074744}, {'P', 075744}, {'S', 074717},
++        {'M', 057755}};
++    static GLuint tex;
++    static unsigned int px[FPS_W * FPS_H];
++    int i, k, x, y;
++
++    if (!SDL_GetAtomicInt(&g_fps_on) || g_fps.text[0] == 0)
++        return;
++    glActiveTexture(GL_TEXTURE0);
++    if (tex == 0) {
++        glGenTextures(1, &tex);
++        color_tex(tex, FPS_W, FPS_H, GL_NEAREST);
++        g_fps.dirty = 1;
++    }
++    glBindTexture(GL_TEXTURE_2D, tex);
++    if (g_fps.dirty) {
++        g_fps.dirty = 0;
++        for (i = 0; i < FPS_W * FPS_H; i++)
++            px[i] = 0xff000000u;
++        for (i = 0; g_fps.text[i] != 0 && i < 14; i++)
++            for (k = 0; k < (int)SDL_arraysize(font); k++)
++                if (font[k].c == g_fps.text[i])
++                    for (y = 0; y < 5; y++)
++                        for (x = 0; x < 3; x++)
++                            if (font[k].bits >> ((4 - y) * 3 + 2 - x) & 1)
++                                px[(y + 1 + i / 7 * 6) * FPS_W + 1 + i % 7 * 4 + x] = 0xffffffffu;
++        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, FPS_W, FPS_H, TEX_PIXELS, GL_UNSIGNED_BYTE, px);
++    }
++    glUseProgram(g_prog_copy);
++    glViewport(8, ch - 8 - FPS_H * 4, FPS_W * 4, FPS_H * 4);
++    glDrawArrays(GL_TRIANGLES, 0, 3);
++}
++
 +static void stat_frame(Uint64 swap)
 +{
 +    Uint64 now = SDL_GetTicksNS(), dt = now - g_stat.last;
 +    double ms;
++
++    fps_count(now);
 +
 +    if (g_stat.last == 0 || dt > 1000000000) {  /* the first frame, or a loading screen before this one */
 +        memset(&g_stat, 0, sizeof(g_stat));
@@ -1235,7 +1774,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  static int gl_load(void)
  {
  #define X(r, n, a) \
-@@ -567,7 +729,24 @@ static int gl_setup(void)
+@@ -567,7 +800,30 @@ static int gl_setup(void)
          return 0;
      lg("GL: %s | %s | %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER),
         (const char *)glGetString(GL_VENDOR));
@@ -1252,6 +1791,12 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
 +        g_prog_copy = link(k_vs_present, k_fs_copy);
 +        if (!g_prog_copy)
 +            return 0;
++        {
++            char buf[8];
++
++            if (cfg("FPS", buf, sizeof(buf)) != NULL)
++                SDL_SetAtomicInt(&g_fps_on, atoi(buf) != 0);
++        }
 +        lg("shaders: %d ms", (int)((SDL_GetTicksNS() - t0) / 1000000));
 +    }
 +#else
@@ -1260,7 +1805,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      g_prog_present = link(k_vs_present, k_fs_present);
      g_prog_blit = link(k_vs_blit, k_fs_blit);
      g_prog_img = link(k_vs_blit, k_fs_img);
-@@ -613,12 +792,51 @@ static int gl_setup(void)
+@@ -613,12 +869,51 @@ static int gl_setup(void)
      return 1;
  }
  
@@ -1312,7 +1857,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[g_phys[w]]);
      glViewport(0, 0, g_RW, g_RH);
  }
-@@ -673,10 +891,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -673,10 +968,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
          for (c = 0; c < w; c++) {
              unsigned v = px[(size_t)r * pitch + c];
              unsigned a = (orig == NULL || orig[(size_t)r * pitch + c] != v) ? 0xff000000u : 0;
@@ -1328,7 +1873,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[i]);
      glViewport(0, 0, g_RW, g_RH);
      glDisable(GL_SCISSOR_TEST);
-@@ -695,15 +917,28 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -695,15 +994,28 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
      bind_target();
  }
  
@@ -1358,7 +1903,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      } else if (g_scale_cfg > 0) {
          g_RW = w * g_scale_cfg;
          g_RH = h * g_scale_cfg;
-@@ -731,8 +966,9 @@ static void render_size(int w, int h)
+@@ -731,8 +1043,9 @@ static void render_size(int w, int h)
  
  static void color_tex(GLuint t, int w, int h, GLint filt)
  {
@@ -1369,7 +1914,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-@@ -923,16 +1159,21 @@ static void hd_upload(THd *d, const TpImage *img)
+@@ -923,16 +1236,21 @@ static void hd_upload(THd *d, const TpImage *img)
  
      glGenTextures(1, &d->id);
      glActiveTexture(GL_TEXTURE0);
@@ -1392,7 +1937,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      d->bytes = img->bytes;
      d->state = HD_READY;
      g_hdbytes += d->bytes;
-@@ -1037,7 +1278,9 @@ static void hd_keys(void)
+@@ -1037,7 +1355,9 @@ static void hd_keys(void)
      g_hdbytes = 0;
      g_hdfull = 0;
      hd_open();
@@ -1402,7 +1947,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      for (i = 0; i < g_ntex; i++) {
          g_tex[i].hd = NULL;
          if (g_hdpacks && g_tex[i].uploads != 0)
-@@ -1045,6 +1288,23 @@ static void hd_keys(void)
+@@ -1045,6 +1365,23 @@ static void hd_keys(void)
      }
  }
  
@@ -1426,7 +1971,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  static void apply_state(void)
  {
      TTex *t = tex_get(st.tex);
-@@ -1054,8 +1314,53 @@ static void apply_state(void)
+@@ -1054,8 +1391,53 @@ static void apply_state(void)
      int mip = st.filter && g_aniso > 0;
      int blocks = hd != NULL && hd->e->filter == TP_FILTER_BLOCKS;
      int a2c = batch_cutout(t, hd);
@@ -1480,7 +2025,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glUseProgram(g_prog);
      glUniform2f(u_scale, 2.0f / g_W, 2.0f / g_H);
      glUniform2f(u_half, 0.5f * g_W / g_RW, 0.5f * g_H / g_RH);
-@@ -1071,8 +1376,38 @@ static void apply_state(void)
+@@ -1071,8 +1453,38 @@ static void apply_state(void)
      glUniform3f(u_fogcol, ((st.fogcol >> 16) & 0xff) / 255.0f, ((st.fogcol >> 8) & 0xff) / 255.0f,
                  (st.fogcol & 0xff) / 255.0f);
      glUniform1i(u_tex, 0);
@@ -1519,7 +2064,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glBindSampler(0, g_sampler);
      glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_S, wrap);
      glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_T, wrap);
-@@ -1083,11 +1418,18 @@ static void apply_state(void)
+@@ -1083,11 +1495,18 @@ static void apply_state(void)
      if (g_hdpacks)
          glSamplerParameterf(g_sampler, GL_TEXTURE_LOD_BIAS, hd != NULL ? hd->e->lodbias : 0.0f);
      glUniform1i(u_a2c, a2c);
@@ -1539,7 +2084,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
          static const GLenum src[4] = { GL_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_DST_COLOR };
          static const GLenum dst[4] = { GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO };
          glEnable(GL_BLEND);
-@@ -1095,6 +1437,9 @@ static void apply_state(void)
+@@ -1095,6 +1514,9 @@ static void apply_state(void)
      } else {
          glDisable(GL_BLEND);
      }
@@ -1549,7 +2094,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      if (st.depth) {
          glEnable(GL_DEPTH_TEST);
          glDepthFunc(k_zfunc(st.zfunc));
-@@ -1103,6 +1448,12 @@ static void apply_state(void)
+@@ -1103,6 +1525,12 @@ static void apply_state(void)
          glDisable(GL_DEPTH_TEST);
          glDepthMask(GL_FALSE);
      }
@@ -1562,7 +2107,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  }
  
  /* The game turns the filter off (state 7) only to draw an image of more than 10 tiles, each its own texture: scaled up,
-@@ -1112,9 +1463,13 @@ static void image_begin(void)
+@@ -1112,9 +1540,13 @@ static void image_begin(void)
  {
      int i;
  
@@ -1576,7 +2121,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glUniform2f(u_half, 0.0f, 0.0f);    /* one texel per pixel: sample at the texel centers, not at their edges */
      if (!g_img) {
          glDisable(GL_SCISSOR_TEST);
-@@ -1187,22 +1542,205 @@ static void dump_batch(void)
+@@ -1187,22 +1619,205 @@ static void dump_batch(void)
      tp_dump_drawn(t->rec, area, st.clamp, st.blend, st.depth != 0, rep);
  }
  
@@ -1700,9 +2245,9 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
 +#ifdef NFS4_GLES
 +    g_stat.draw += SDL_GetTicksNS() - t2;
 +#endif
-+    g_bn = 0;
-+}
-+
+     g_bn = 0;
+ }
+ 
 +#ifdef NFS4_GLES
 +static void flush(void);
 +
@@ -1740,11 +2285,11 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
 +        g_qn++;
 +    }
 +    g_batch += g_bn;
-     g_bn = 0;
++    g_bn = 0;
 +    if (g_qn == QUEUE_MAX)
 +        flush();
- }
- 
++}
++
 +/* everything drawn so far goes to the card: before what reads or changes the picture, a texture or the window */
 +static void flush(void)
 +{
@@ -1783,7 +2328,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  static int culled(const TVert *a, const TVert *b, const TVert *c)
  {
      float cross;
-@@ -1213,13 +1751,42 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
+@@ -1213,13 +1828,42 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
      return st.cull == 1 ? cross < 0.0f : cross >= 0.0f;
  }
  
@@ -1826,7 +2371,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  }
  
  static void tri(const TVert *a, const TVert *b, const TVert *c)
-@@ -1285,10 +1852,11 @@ static int save_buffer(int phys, const char *path)
+@@ -1285,10 +1929,11 @@ static int save_buffer(int phys, const char *path)
          return 0;
      resolve(phys);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(phys));
@@ -1840,7 +2385,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      if (s != NULL) {
          ok = SDL_SavePNG(s, path);
          if (!ok)
-@@ -1341,6 +1909,9 @@ int sdlv_save_front(const char *path)
+@@ -1341,6 +1986,9 @@ int sdlv_save_front(const char *path)
  static void present(void)
  {
      int cw, ch, vw, vh;
@@ -1850,7 +2395,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  
      glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
      client_size(&cw, &ch);
-@@ -1366,17 +1937,28 @@ static void present(void)
+@@ -1366,17 +2014,31 @@ static void present(void)
      glClearColor(0, 0, 0, 1);
      glClear(GL_COLOR_BUFFER_BIT);
      glViewport((cw - vw) / 2, (ch - vh) / 2, vw, vh);
@@ -1872,6 +2417,9 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      glBindTexture(GL_TEXTURE_2D, g_col[g_phys[1]]);
      glBindVertexArray(g_vao);
      glDrawArrays(GL_TRIANGLES, 0, 3);
++#ifdef NFS4_GLES
++    fps_draw(ch);
++#endif
      SDL_GL_SwapWindow(g_win);
 +#ifdef NFS4_GLES
 +    stat_frame(SDL_GetTicksNS() - t0);
@@ -1879,7 +2427,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      if (!g_hosted)                  /* nobody reads them; in the SDL build the exe does */
          SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
      bind_target();
-@@ -1441,6 +2023,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
+@@ -1441,6 +2103,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
      return 0;
  }
  
@@ -1902,7 +2450,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
  /* ---- exports ---- */
  
  static void setup_about(void)
-@@ -1504,6 +2102,18 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1504,6 +2182,18 @@ EXPORT int __stdcall THRASH_init(void)
          g_log = SDL_IOFromFile(buf, "w");
      if (cfg("VSYNC", buf, sizeof(buf)) != NULL)
          g_vsync = atoi(buf);
@@ -1921,7 +2469,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      if (cfg("DUMP", buf, sizeof(buf)) != NULL) {
          scopy(g_dump_dir, buf, sizeof(g_dump_dir));
          SDL_CreateDirectory(g_dump_dir);
-@@ -1556,12 +2166,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1556,12 +2246,14 @@ EXPORT int __stdcall THRASH_init(void)
      fail("builtin: not in the x87 build of x86-64 (use the null driver, or the build with SSE)");
      return 0;
  #endif
@@ -1936,7 +2484,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      g_ctx = SDL_GL_CreateContext(g_win);
      if (g_ctx == NULL) {
          fail("SDL_GL_CreateContext: %s", SDL_GetError());
-@@ -1596,6 +2208,9 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1596,6 +2288,9 @@ EXPORT int __stdcall THRASH_init(void)
      g_ready = 1;
      if (!fb_create(640, 480))
          return 0;
@@ -1946,7 +2494,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      lg("init ok (SDL %d.%d.%d, vsync %d)", SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_MICRO_VERSION, g_vsync);
      return 1;
  }
-@@ -1624,14 +2239,18 @@ static GLuint tex_new(int w, int h)
+@@ -1624,14 +2319,18 @@ static GLuint tex_new(int w, int h)
      int lv = 0;
  
      glGenTextures(1, &id);
@@ -1967,7 +2515,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      return id;
  }
  
-@@ -1659,6 +2278,9 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
+@@ -1659,6 +2358,9 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
      t->h = h;
      t->fmt = fmt;
      t->cutout = 0;
@@ -1977,7 +2525,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      t->cut_id = 0;
      t->hash = 0;
      t->hd = NULL;
-@@ -1673,13 +2295,14 @@ static void tex_upload(GLuint id, int w, int h)
+@@ -1673,13 +2375,14 @@ static void tex_upload(GLuint id, int w, int h)
  {
      int lv = 0;
  
@@ -1994,7 +2542,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      }
  }
  
-@@ -1787,7 +2410,16 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
+@@ -1787,7 +2490,16 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
          return 0;
      }
      flush();
@@ -2011,7 +2559,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      if (tp_dump_on() || g_hdpacks)
          tex_identify(t);
      tex_upload(t->id, t->w, t->h);
-@@ -1808,6 +2440,7 @@ EXPORT int __stdcall THRASH_treset(void)
+@@ -1808,6 +2520,7 @@ EXPORT int __stdcall THRASH_treset(void)
      if (!on_gl_thread())
          return 1;
      flush();
@@ -2019,7 +2567,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      tp_dump_write();
      for (i = 0; i < g_ntex; i++)
          if (g_tex[i].id)
-@@ -1824,7 +2457,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1824,7 +2537,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
  {
      float f;
  
@@ -2033,7 +2581,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      switch (state) {
      case 1:
          if (!g_ready) { st.tex = v; return 1; }
-@@ -1853,6 +2492,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1853,6 +2572,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          if (v < 0 || v > 2)
              return 0;
          CHANGE(filter, v);
@@ -2044,7 +2592,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
          if (v != 0)
              image_end();
          return 1;
-@@ -1873,10 +2516,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1873,10 +2596,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
              f = 1.0f / v;
          else
              memcpy(&f, &v, 4);
@@ -2057,7 +2605,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
          return 1;
      case 0x10:
          st.linewidth = (float)v;
-@@ -1891,7 +2534,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1891,7 +2614,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          if (v == 0 || v == 1)
              CHANGE(fogon, v);
          else if (v == 2 || v == 4 || v == 8)
@@ -2066,7 +2614,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
          else
              return 0;
          return 1;
-@@ -1914,7 +2557,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1914,7 +2637,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
      case 0x28:
          if (v < 0 || v > 7)
              return 0;
@@ -2075,7 +2623,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
          return 1;
      case 0x2e: case 0x65:
          memcpy(&f, &v, 4);
-@@ -1928,10 +2571,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1928,10 +2651,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          CHANGE(blend, v);
          return 1;
      case 0x39: case 0x6a:
@@ -2088,7 +2636,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      return 0;   /* as the hardware drivers: 0x25 (no poll timer), software-only states, unknown */
  }
  
-@@ -1963,13 +2607,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
+@@ -1963,13 +2687,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
      flush();
      bind_target();
      if (g_clip[2] > g_clip[0] && g_clip[3] > g_clip[1]) {
@@ -2118,7 +2666,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
          glDisable(GL_SCISSOR_TEST);
      }
      return 1;
-@@ -1991,6 +2651,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
+@@ -1991,6 +2731,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
      if (!on_gl_thread())
          return 1;
      flush();
@@ -2154,7 +2702,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      t = g_phys[1];
      g_phys[1] = g_phys[2];
      g_phys[2] = t;
-@@ -2026,7 +2715,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
+@@ -2026,7 +2795,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
      flush();
      lock_toggle(1);
      read_game(g_phys[w], 0, 0, g_W, g_H);
@@ -2163,7 +2711,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      memcpy(g_lockorig[w], g_lockbuf[w], (size_t)g_W * g_H * 2);
      bind_target();
      g_locked = w;
-@@ -2064,13 +2753,20 @@ static int rect_ok(int x, int y, int w, int h)
+@@ -2064,13 +2833,20 @@ static int rect_ok(int x, int y, int w, int h)
  EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
  {
      int win = g_cur_win == 2 ? 2 : 1;
@@ -2185,6 +2733,80 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..9acb548abe477182965f7ac689858759
      bind_target();
      lock_toggle(0);
      {
+@@ -2092,6 +2868,73 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+     return 1;
+ }
+ 
++#ifdef NFS4_GLES
++/* the 2x2 pixels that the lens flare reads at the end of a frame and uses in the next one. Reading them there waits for
++   the GPU to draw the whole frame (6 to 10 ms at 1280x720 on the TG5040): they are copied aside, in order with the
++   drawing, and read when the game wants them, with the frame done. Same pixels.
++   SDL3THRASH_LATE_READ: 0 reads them at once, 2 does both and compares (tests) */
++static GLuint g_late_fbo, g_late_tex;
++static int g_late = -1;
++static unsigned short g_late_now[4];
++
++int sdlv_sample_begin(int x, int y)
++{
++    int win = g_cur_win == 2 ? 2 : 1;
++    Uint64 t0 = SDL_GetTicksNS();
++
++    if (g_late < 0) {
++        char buf[8];
++
++        g_late = cfg("LATE_READ", buf, sizeof(buf)) != NULL ? atoi(buf) : 1;
++    }
++    if (g_late == 0 || !on_gl_thread() || g_fbo[0] == 0 || !rect_ok(x, y, 2, 2))
++        return 0;
++    if (g_late == 2 && !THRASH_readrect(x, y, 2, 2, g_late_now))
++        return 0;
++    flush();
++    if (g_late_fbo == 0) {
++        glGenFramebuffers(1, &g_late_fbo);
++        glGenTextures(1, &g_late_tex);
++        color_tex(g_late_tex, 2, 2, GL_NEAREST);
++        glBindFramebuffer(GL_FRAMEBUFFER, g_late_fbo);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_late_tex, 0);
++        if (!fb_check("late read", 0)) {
++            g_late = 0;
++            bind_target();
++            return 0;
++        }
++    }
++    resolve(g_phys[win]);
++    glDisable(GL_SCISSOR_TEST);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(g_phys[win]));
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_late_fbo);
++    glBlitFramebuffer(rx(x), ry(y), rx(x + 2), ry(y + 2), 0, 0, 2, 2, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    bind_target();
++    g_stat.read += SDL_GetTicksNS() - t0;
++    g_stat.reads++;
++    return 1;
++}
++
++int sdlv_sample_end(unsigned short *px)
++{
++    static unsigned int calls, bad;
++    Uint64 t0 = SDL_GetTicksNS();
++
++    if (g_late_fbo == 0 || !on_gl_thread())
++        return 0;
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_late_fbo);
++    read_565(0, 0, 2, 2, px);
++    bind_target();
++    g_stat.read += SDL_GetTicksNS() - t0;
++    calls++;
++    if (g_late == 2 && memcmp(px, g_late_now, sizeof(g_late_now)) != 0)
++        bad++;
++    if (calls <= 3 || calls % 256 == 0 || (g_late == 2 && calls % 16 == 0))
++        lg("late read %u (flip %lu): first pixel %04x; %u differ", calls, (unsigned long)g_flips, px[0], bad);
++    return 1;
++}
++#endif
++
+ EXPORT int __stdcall THRASH_writerect(int x, int y, int w, int h, void *buf)
+ {
+     int win = g_cur_win == 2 ? 2 : 1;
 diff --git a/tests/unit/unit_tests.cmake b/tests/unit/unit_tests.cmake
 index 92dddce0370b9ca3cd039950ad46209254ddce16..90bced837a1e98afc3e7561b581d055553876b15 100644
 --- a/tests/unit/unit_tests.cmake

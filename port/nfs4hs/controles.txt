@@ -8,3 +8,12 @@ pausa = start
 
 # botoes: L2 e R2 são dois botões; eixo: um eixo só, como o DirectInput
 gatilhos = botoes
+
+# pedais: analógico direito para cima acelera e para baixo freia, na medida em que você empurra (L2 e R2 continuam valendo;
+# os comandos do modo policial são L e depois o analógico). comandos: só o que estiver em Options > Controllers
+analogico_direito = pedais
+# quanto do curso do analógico não faz nada, em % (0 a 60): aumente se o carro acelerar sozinho
+zona_morta = 12
+
+# vibração: 0 (desligada) a 100. No jogo, cada efeito se ajusta em Options > Controllers
+vibracao = 100

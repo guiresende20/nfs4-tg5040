@@ -18,6 +18,9 @@ vale a partir da próxima corrida:
 - **1280 x 720** (padrão): a resolução da tela, perto de 60 quadros por segundo no Smart Pro.
 - **853 x 480**: menos nítida e mais leve.
 
+Segure **L** e aperte **Select** para mostrar ou esconder os quadros por segundo no canto da tela. Comece pelo L: o Select
+sozinho recoloca o carro na pista.
+
 Painéis e textos ficam na faixa 4:3 central, sem deformar. Os menus (640x480) e a tela dividida ficam em 4:3, com faixas
 pretas nos lados.
 
@@ -32,7 +35,8 @@ pretas nos lados.
 | X / Y | câmera / buzina e sirene | |
 | R / L | marcha acima / abaixo | |
 | Direcional | faróis (cima), olhar para os lados, faixa de pregos (baixo) | setas |
-| Analógico direito | comandos do modo policial | |
+| Analógico direito | **para cima acelera, para baixo freia e dá ré**, na medida em que você empurra | |
+| L, depois analógico direito | comandos do modo policial | |
 | Select | recoloca o carro na pista | |
 | Start | pausa | volta |
 
@@ -42,5 +46,13 @@ um. **Reset To Defaults** volta à tabela acima.
 
 `controles.txt` troca os botões de confirmar, voltar e pausar, e junta L2 e R2 num eixo só, se preferir
 (depois de mudar os gatilhos, o jogo volta ao mapa padrão).
+
+L2 e R2 parecem ser só ligado e desligado no Smart Pro: para dosar, use o analógico direito. Os dois jeitos valem juntos.
+Com câmbio automático, a ré entra com o carro parado e o analógico além da metade para baixo. `controles.txt` tem a
+`zona_morta` e o jeito de desligar isso (`analogico_direito = comandos`). Nos comandos do modo policial, aperte L com o
+analógico solto e só então mova.
+
+O jogo **vibra** nas batidas e fora do asfalto. `vibracao` em `controles.txt` vai de 0 (desligada) a 100. Ao colocar o aparelho
+para dormir, a corrida pausa sozinha.
 
 Sair à força: Start + Select.
