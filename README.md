@@ -27,7 +27,7 @@ not yet on other people's cards.
 ## Install
 
 1. Turn the device off and put its card in the PC.
-2. Run the installer (`Instalar NFS4 no TrimUI.exe`). It is in English or Portuguese, following Windows.
+2. Download the installer (`Instalar.NFS4.no.TrimUI.exe`) from [Releases](../../releases) and run it. It is in English or Portuguese, following Windows.
 3. Choose the card and then the ISO, the CD or a folder. The installer checks everything before it copies.
 4. Eject the card. On the device, open **PORTS** and then **NFS4 High Stakes**.
 

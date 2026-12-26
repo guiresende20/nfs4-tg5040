@@ -27,7 +27,7 @@ ainda não em cartões de outras pessoas.
 ## Instalar
 
 1. Desligue o aparelho e ponha o cartão dele no PC.
-2. Rode o instalador (`Instalar NFS4 no TrimUI.exe`). Ele fala português ou inglês, conforme o Windows.
+2. Baixe o instalador (`Instalar.NFS4.no.TrimUI.exe`) em [Releases](../../releases) e abra-o. Ele fala português ou inglês, conforme o Windows.
 3. Escolha o cartão e depois a ISO, o CD ou uma pasta. O instalador confere tudo antes de copiar.
 4. Ejete o cartão. No aparelho, abra **PORTS** e depois **NFS4 High Stakes**.
 
