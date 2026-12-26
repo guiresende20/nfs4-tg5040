@@ -1,6 +1,6 @@
 # STATUS.md
 
-Atualizado em 2026-12-25 (Antigravity). Upstream fixado em `80c74da`; patch `0256fe232c464e99...` (SHA-256).
+Atualizado em 2026-12-26 (Claude Code). Upstream fixado em `80c74da`; patch `f6fe64cb466f1125...` (SHA-256).
 
 ## Resumo
 
@@ -48,14 +48,17 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 | Contador de quadros: segurar L e apertar Select | no PC, 1280x720: aparece ao lado dos painéis, fora dos quadros do jogo; o Select não chega à corrida |
 | L2 e R2 analógicos: **não feito** | o diagnóstico do aparelho só mostrou o valor cheio (32767) em cada gatilho, uma vez. O registro agora diz `triggers: 10 presses, N readings between released and full`: N > 0 no aparelho mudaria a decisão |
 | Pedais no analógico direito: para cima acelera, para baixo freia, somados a L2/R2 sem mudar o mapa salvo; comandos policiais com L e depois o analógico; `analogico_direito` e `zona_morta` em `controles.txt` | no PC, controle virtual, com os bytes que a corrida recebe: 10% = 0, 25% = 48, 50% = 142, 80% ou mais = 255, e R2 por cima = 255. **Não testado no aparelho**: nenhum registro mostra ainda o curso do analógico direito; o registro agora diz `right stick: 10 pushes, N readings between...` |
+| Painel TrimUI (`Options > Graphics`, também na pausa, tecla **X**; salvo em `SaveData/trimui.cfg`): anisotrópico 2x/4x, MSAA 2x/4x (próxima corrida), painéis 4:3 ou nos cantos 16:9, vibração, contador de FPS. Tudo gráfico vem **desligado**. Feito pelo Antigravity, revisado e corrigido pelo Claude Code | no PC, 1280x720: com tudo desligado, 76 de 76 quadros idênticos ao commit `3c9f793`; anisotrópico e HUD trocados no meio da corrida dão os mesmos quadros de quando já começam ligados; painel aberto, mudado e fechado com controle virtual pela pausa e pelo menu principal, arquivo salvo e relido; em 853x480, 33 de 33 quadros idênticos com tudo desligado. `render_test` 55/55, dados reais 67/69 (os 2 de um pixel já conhecidos), 69 funções, QEMU 21/21 e renderer 11/11, lançadores 16/16, testes unitários linux e tg5040, exe Windows idêntico. **Não testado no aparelho** |
+| Corrigido na revisão: o painel não abria pelo menu principal (`sdlp_gfxopt_register` agora tem uma vaga por tela); fechar com B também saía de Graphics; filtro ligado na pausa não chegava às texturas já carregadas (`tex_mips_step`); textos e marcha cortados à direita no HUD 16:9 (`font_set_screen_clip`); minimapa fora do lugar ao trocar o HUD na pausa; contador de FPS sob o painel de voltas; aviso `[X] TRIMUI` sobre os botões; escolha salva perdida se o vídeo iniciasse depois do controle; MSAA recusado pelo driver impediria a corrida (agora desliga sozinho); o painel só passa por cima de `vibracao` se a força for mudada nele | os testes da linha acima; a recusa do MSAA e a ordem de início invertida **não** foram provocadas |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
 ## Ressalvas conhecidas
 
 - **Encerrado (2026-12-26): o carro que não aparecia no menu de seleção.** O usuário confirma que nada some mais, e as fotos do
-  showroom tiradas pelo jogo no aparelho mostram o carro. Causa não isolada: nunca foi reproduzido no PC. Os menus deixaram de usar
-  o descarte da profundidade e o atalho dos lotes opacos; não os religue neles sem testar no aparelho. `SDL3THRASH_CAPTURE=1`
-  (ligado pelo lançador) grava `gamedata/captura_menu_1..3.png` e a linha `3D in a menu`, se voltar.
+  showroom tiradas pelo jogo no aparelho (`captura_menu_1..3.png`, verificadas em 2026-12-26) mostram o BMW Z3 3D no showroom com reflexos, faróis e piloto. Causa não isolada: nunca foi reproduzido no PC. Os menus deixaram de usar
+  o descarte da profundidade e o atalho dos lotes opacos; não os religue neles sem testar no aparelho. `SDL3THRASH_CAPTURE=1` foi desligado do lançador na versão final (pode ser religado manualmente se precisar investigar de novo).
+- **MSAA on-chip não foi exercitado em lugar nenhum:** o Mesa diz `on-chip no` e usa o MSAA comum. Só o registro do aparelho (`msaa: max N, on-chip yes`) e a imagem mostram se o caminho do PowerVR funciona e quanto custa.
+- **Texturas ASTC:** o carregador e `tools/texpack_astc.py` compilam, mas nenhum pacote foi testado.
 - Nos roteiros do controle virtual, os primeiros toques só pulam os vídeos de abertura.
 - Controles: a posição física de A/B/X/Y, o tipo de L2/R2 e a zona morta só se confirmam no aparelho, com o diagnóstico.
 - O `render_test` empilha umas 47 camadas por quadro e mede só o preenchimento; a corrida tem umas 4. Não use a velocidade dele

@@ -60,7 +60,7 @@ echo "analogico direito: pedais=$NFS4SDL_PADPEDALS zona_morta=$v"
 MOTOR=/sys/class/gpio/gpio227/value
 v=$(opcao vibracao); case "$v" in ''|*[!0-9]*) v=100 ;; esac
 export NFS4SDL_RUMBLEGAIN="$v"
-if [ "$v" -gt 0 ] && [ -w "$MOTOR" ]; then export NFS4SDL_MOTOR="$MOTOR"; else MOTOR=""; export NFS4SDL_RUMBLE=0; fi
+if [ -w "$MOTOR" ]; then export NFS4SDL_MOTOR="$MOTOR"; else MOTOR=""; export NFS4SDL_RUMBLE=0; fi
 echo "vibracao: $v motor=${MOTOR:-nenhum}"
 # o spruce cria esta pasta logo antes de dormir: a corrida pausa
 export NFS4SDL_SLEEPFLAG=/tmp/sleep_helper_started
@@ -78,10 +78,9 @@ cd "$DATA" || exit 1
 # os 3 registros anteriores ficam guardados: cada abertura começa um novo
 for i in 2 1; do [ -f "nfs4_sdl_$i.log" ] && mv -f "nfs4_sdl_$i.log" "nfs4_sdl_$((i + 1)).log"; done
 [ -f nfs4_sdl.log ] && mv -f nfs4_sdl.log nfs4_sdl_1.log
-# três imagens da tela com o carro em 3D (captura_menu_1 a 3.png), para achar defeitos
 # com o trap, o pedido de encerrar do sistema espera o jogo sair e segue até o fim deste arquivo
 trap 'echo "encerrado pelo sistema"' TERM
-SDL3THRASH_CAPTURE=1 "$GAMEDIR/nfs4_sdl"
+"$GAMEDIR/nfs4_sdl"
 echo "saida $?"
 [ -n "$MOTOR" ] && echo 0 > "$MOTOR"   # se o jogo morrer com o motor ligado
 type pm_finish >/dev/null 2>&1 && pm_finish

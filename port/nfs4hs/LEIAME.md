@@ -21,8 +21,26 @@ vale a partir da próxima corrida:
 Segure **L** e aperte **Select** para mostrar ou esconder os quadros por segundo no canto da tela. Comece pelo L: o Select
 sozinho recoloca o carro na pista.
 
-Painéis e textos ficam na faixa 4:3 central, sem deformar. Os menus (640x480) e a tela dividida ficam em 4:3, com faixas
-pretas nos lados.
+Painéis e textos ficam na faixa 4:3 central por padrão, sem deformar (ou ancorados nos cantos 16:9 se você ativar a opção
+abaixo). Os menus (640x480) e a tela dividida ficam em 4:3, com faixas pretas nos lados.
+
+### Opções gráficas do TrimUI (no jogo)
+
+Dentro de **Options > Graphics** (no menu principal ou na pausa), aperte **X** para abrir o painel **TRIMUI** e ajustar
+em tempo real (salvo automaticamente em `SaveData/trimui.cfg`):
+
+Filtro, MSAA e HUD 16:9 vêm desligados. Ligue um de cada vez e confira a velocidade com o contador de FPS.
+
+- **Filtro Aniso** (`DESL` / `2x` / `4x`): reduz o cintilar da pista e das faixas ao longe. Vale na hora, também na pausa.
+- **MSAA** (`DESL` / `2x` / `4x`): suaviza as bordas de carros e postes. Vale a partir da próxima corrida. Se a placa de vídeo
+  recusar, o jogo volta para desligado sozinho.
+- **HUD Corrida** (`4:3` / `16:9`): move velocímetro, minimapa e indicadores laterais para os cantos da tela 16:9 sem esticar os mostradores.
+- **Vibração** (`DESL` / `25%` / `50%` / `75%` / `100%`): força do motor. Depois de mudada aqui, vale no lugar da linha
+  `vibracao` do `controles.txt`.
+- **Contador FPS** (`DESL` / `LIG`): mesmo atalho de **L + Select**.
+
+Pacotes de texturas HD em `Data/Textures/` também aceitam texturas comprimidas em **ASTC** (`.ktx` com mipmaps ou `.astc`),
+que gastam menos memória. Este recurso é experimental: ainda não foi testado com um pacote real.
 
 ## Controles
 
