@@ -11,6 +11,7 @@ if [ -d "$I" ]; then
   [ -e "$I/NFS4 High Stakes.png" ] || cp "$GAMEDIR/cover.png" "$I/NFS4 High Stakes.png"
   [ -e "$I/NFS4 Diagnostico.png" ] || cp "$GAMEDIR/capa_diagnostico.png" "$I/NFS4 Diagnostico.png"
 fi
+grep -qi "^en" "$GAMEDIR/idioma.txt" 2>/dev/null && export SDL3THRASH_LANG=en
 D="$GAMEDIR/diagnostico"; mkdir -p "$D/imagens"; cd "$GAMEDIR" || exit 1
 {
   date; uname -a

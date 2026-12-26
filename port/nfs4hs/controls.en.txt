@@ -1,0 +1,19 @@
+# NFS4 controls on the TrimUI Smart Pro (used the next time the game opens)
+# The race actions are changed inside the game: Options > Controllers.
+# Buttons you can use: a b x y l r select start
+
+confirm = a
+back = b
+pause = start
+
+# buttons: L2 and R2 are two buttons; axis: one shared axis, as DirectInput does
+triggers = buttons
+
+# pedals: right stick up is the throttle and down is the brake, as far as you push it (L2 and R2 still work;
+# for the police commands press L first, then move the stick). commands: only what Options > Controllers says
+right_stick = pedals
+# how much of the stick does nothing, in % (0 to 60): raise it if the car speeds up by itself
+dead_zone = 12
+
+# vibration: 0 (off) to 100. In the game, each effect is set in Options > Controllers
+vibration = 100

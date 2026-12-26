@@ -12,6 +12,9 @@ get_controls
 GAMEDIR="/$directory/ports/nfs4hs"
 DATA="$GAMEDIR/gamedata"
 cd "$GAMEDIR" || exit 1
+# idioma do painel e das mensagens: pt (sem o arquivo) ou en; o instalador grava
+IDIOMA=pt; grep -qi "^en" idioma.txt 2>/dev/null && IDIOMA=en
+export SDL3THRASH_LANG=$IDIOMA
 exec > "$GAMEDIR/log.txt" 2>&1
 echo "$(date) CFW=$CFW_NAME PLATFORM=$PLATFORM"
 
@@ -31,7 +34,8 @@ dados=$(acha "$DATA" Data)
 for f in Cars Tracks; do [ -n "$dados" ] && [ -n "$(acha "$dados" "$f")" ] || falta="$falta Data/$f"; done
 if [ -n "$falta" ]; then
   echo "Faltam arquivos do jogo em $DATA:$falta (veja LEIAME.md)"
-  type pm_message >/dev/null 2>&1 && pm_message "Faltam arquivos do jogo em nfs4hs/gamedata:$falta"
+  type pm_message >/dev/null 2>&1 && if [ $IDIOMA = en ]; then pm_message "Game files missing in nfs4hs/gamedata:$falta"
+  else pm_message "Faltam arquivos do jogo em nfs4hs/gamedata:$falta"; fi
   sleep 4; exit 1
 fi
 
@@ -44,21 +48,22 @@ export SDL_VIDEO_DRIVER=tg5040
 export SDL_JOYSTICK_DISABLE_UDEV=1
 
 # controles.txt: botões dos menus e gatilhos (as ações da corrida se trocam no próprio jogo, em Options > Controllers)
-opcao() { grep -i "^ *$1 *=" "$GAMEDIR/controles.txt" 2>/dev/null | head -n 1 | cut -d= -f2 | tr -d ' \r\n' | tr 'A-Z' 'a-z'; }
-v=$(opcao confirmar); export NFS4SDL_PADCONFIRM="${v:-a}"
-v=$(opcao voltar);    export NFS4SDL_PADBACK="${v:-b}"
-v=$(opcao pausa);     export NFS4SDL_PADPAUSE="${v:-start}"
-case "$(opcao gatilhos)" in eixo) export NFS4SDL_PADTRIGGERS=0 ;; *) export NFS4SDL_PADTRIGGERS=1 ;; esac
+# (cada opção tem o nome em português e em inglês)
+opcao() { grep -iE "^ *($1) *=" "$GAMEDIR/controles.txt" 2>/dev/null | head -n 1 | cut -d= -f2 | tr -d ' \r\n' | tr 'A-Z' 'a-z'; }
+v=$(opcao "confirmar|confirm"); export NFS4SDL_PADCONFIRM="${v:-a}"
+v=$(opcao "voltar|back");    export NFS4SDL_PADBACK="${v:-b}"
+v=$(opcao "pausa|pause");     export NFS4SDL_PADPAUSE="${v:-start}"
+case "$(opcao "gatilhos|triggers")" in eixo|axis) export NFS4SDL_PADTRIGGERS=0 ;; *) export NFS4SDL_PADTRIGGERS=1 ;; esac
 echo "controles: confirmar=$NFS4SDL_PADCONFIRM voltar=$NFS4SDL_PADBACK pausa=$NFS4SDL_PADPAUSE gatilhos=$NFS4SDL_PADTRIGGERS"
 # acelerar e frear no analógico direito; sem a linha no controles.txt (instalação antiga), fica ligado
-case "$(opcao analogico_direito)" in comandos) export NFS4SDL_PADPEDALS=0 ;; *) export NFS4SDL_PADPEDALS=1 ;; esac
-v=$(opcao zona_morta); case "$v" in ''|*[!0-9]*) v=12 ;; esac
+case "$(opcao "analogico_direito|right_stick")" in comandos|commands) export NFS4SDL_PADPEDALS=0 ;; *) export NFS4SDL_PADPEDALS=1 ;; esac
+v=$(opcao "zona_morta|dead_zone"); case "$v" in ''|*[!0-9]*) v=12 ;; esac
 export NFS4SDL_PADPEDALDEAD="$v"
 echo "analogico direito: pedais=$NFS4SDL_PADPEDALS zona_morta=$v"
 
 # vibração: o motor é um pino do aparelho, não do controle. controles.txt: vibracao = 0 a 100
 MOTOR=/sys/class/gpio/gpio227/value
-v=$(opcao vibracao); case "$v" in ''|*[!0-9]*) v=100 ;; esac
+v=$(opcao "vibracao|vibration"); case "$v" in ''|*[!0-9]*) v=100 ;; esac
 export NFS4SDL_RUMBLEGAIN="$v"
 if [ -w "$MOTOR" ]; then export NFS4SDL_MOTOR="$MOTOR"; else MOTOR=""; export NFS4SDL_RUMBLE=0; fi
 echo "vibracao: $v motor=${MOTOR:-nenhum}"

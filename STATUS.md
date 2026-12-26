@@ -1,6 +1,6 @@
 # STATUS.md
 
-Atualizado em 2026-12-26 (Claude Code). Upstream fixado em `80c74da`; patch `f53b96a317ba4f8a...` (SHA-256).
+Atualizado em 2026-12-26 (Claude Code). Upstream fixado em `80c74da`; patch `d8779749f6fec927...` (SHA-256).
 
 ## Resumo
 
@@ -12,7 +12,7 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 
 ## Em andamento
 
-(ninguém)
+Nada. A branch `instalador` (local, sem commit) espera a decisão do usuário sobre commit, cartão e abertura do repositório.
 
 ## Feito, com evidência
 
@@ -55,6 +55,8 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 | **Aparelho, versão `7bf05ff`** (registro em `build/aparelho10`), 1280x720, anisotrópico 4x, HUD 16:9 | leitura do sol: de uns 9 ms para 1,4 ms cada, 1,7 quadro depois. Largada com ~490 lotes: média de 55 quadros/s (antes 51,5); corrida inteira 58,5, e outra, mais leve, 60. Acelerador no analógico: 97 a 99% do tempo no máximo. 0 falhas de som. **Aprovado pelo usuário, que dispensou a versão de dois núcleos.** Resta: 50 quadros/s nos últimos 5 s da corrida (lógica do jogo, 14 ms). O erro do lançador ao desligar o motor (o pino recusa a quebra de linha do `echo`) foi corrigido depois, com `printf`: ensaio 16 de 16, pacote `5db4723d00be` no cartão, **não testado no aparelho** |
 | Aparelho, versão `c7c6456` (registro em `build/aparelho8`), 1280x720 | anisotrópico 4x sem MSAA: média de cerca de 57 quadros/s, 48 a 56 nos primeiros 35 s com o pelotão, depois quase sempre 60; uma queda de 10 s a 46 sem causa conhecida. Anisotrópico 2x com MSAA 2x (`on-chip yes`): cerca de 41. Leitura do sol: uns 9 ms cada |
 | Aparelho, versão `3c9f793` (registro em `build/aparelho7`): motor vibra (confirmado pelo usuário), analógico direito dá valores intermediários e vai a 95%/99%, 0 falhas de som, corrida em 1280x720 com média de cerca de 58 quadros/s | a leitura adiada do sol **não** baixou o custo: ainda 7 a 9 ms por leitura |
+| Português e inglês no port: painel TrimUI, mensagens dos lançadores, diagnóstico, `controls.en.txt` e `README.md` do pacote; `idioma.txt` escolhe | no PC: painel fotografado em inglês, lançadores 21 de 21, 21 de 21 roteiros no QEMU, exe Windows idêntico. **Não testado no aparelho** |
+| Instalador de Windows (`tools/installer/`, um `.exe`, C# do .NET Framework): lê ISO, CD ou pasta, confere a edição, baixa o Modern Patch do autor (só menus e `nfs4.ini`; nenhum `.exe` ou `.dll` dele é gravado), instala, retoma, repara, atualiza e remove, com cópia dos saves | `testar.sh`: 46 de 46 com cartões simulados em pastas (ISO de PSX, cartão cheio, interrupção, arquivo corrompido, site fora do ar); dados iguais, byte a byte, aos de `jogo/nfs4hs`; `testar_telas.sh`: a janela percorrida em 100% e 150%, nos 2 idiomas (cancelar, voltar, retomar, atualizar, remover), 66 fotos sem texto cortado; o jogo abre com o resultado: vídeo, menus e corrida pelo menu, no PC. **Não testado num cartão real (a detecção da unidade removível e a leitura sem cache em FAT32/exFAT nunca rodaram), no aparelho, nem em outro PC** |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
 ## Ressalvas conhecidas

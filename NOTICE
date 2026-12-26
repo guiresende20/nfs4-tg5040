@@ -1,0 +1,28 @@
+nfs4-tg5040: notices
+====================
+
+Need for Speed and Need for Speed: High Stakes are trademarks of Electronic Arts Inc. This is an unofficial project made
+by fans. It is not affiliated with, endorsed by or sponsored by Electronic Arts, TrimUI, SpruceOS or PortMaster. It
+contains no game assets (models, textures, tracks, sounds, music or videos): to play you need your own copy of the
+Windows game.
+
+What the MIT License (LICENSE) covers
+-------------------------------------
+The original work of this repository: the installer (tools/installer/), the scripts (tools/), the tests (tests/), the
+launchers and covers (port/), the documentation, and our changes to the platform layer inside patches/.
+
+What it does not cover
+----------------------
+- The game. This project builds https://github.com/ehasis/nfs4 (MIT for its original work, Copyright (c) 2026 Edison
+  Henrique Andreassy). As its own NOTICE says, the recompiled game code is derived from the executable of Need for Speed:
+  High Stakes by reverse engineering, and the rights in the original program remain with their holders; no license over
+  them is granted here. That also applies to the lines of that code quoted in patches/ and to the built executable that
+  the port package and the installer carry.
+- The Modern Patch, by VEG (https://veg.by/en/projects/nfs4/). It is not included: the installer downloads it from its
+  author's site and uses only its menu files and nfs4.ini. None of its executables is run or copied.
+
+Third-party software in the port package
+----------------------------------------
+- SDL 3 (https://libsdl.org), zlib license.
+- platform/sdl3-tg5040/: PowerVR video backend, based on handkit (LICENSE.handkit in that folder).
+The license texts travel with the package, in nfs4hs/licenses/.

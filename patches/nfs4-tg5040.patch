@@ -2005,7 +2005,7 @@ index 1acc935296b8c21b0b7fff1ea571b2ca5b07f2fa..785096e0ec0dd0e7e7cbe89582d26dca
          SDL_free(data);
      if (!ok)
 diff --git a/src/platform/sdl_video.c b/src/platform/sdl_video.c
-index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc103a8c64 100644
+index 9b973b86c326e3cca771322edb2a4145ff321b4d..1b0f5141b7578cc78fe6ad934aec509e5eb2710c 100644
 --- a/src/platform/sdl_video.c
 +++ b/src/platform/sdl_video.c
 @@ -140,6 +140,9 @@ static TMode g_modes[] = {
@@ -2226,7 +2226,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      "in vec2 v_uv;\n"                          /* game pixels */
      "uniform sampler2D u_tex;\n"
      "uniform vec4 u_box;\n"                    /* first and last pixel */
-@@ -552,6 +663,417 @@ static GLuint link(const char *vs, const char *fs)
+@@ -552,6 +663,421 @@ static GLuint link(const char *vs, const char *fs)
      return p;
  }
  
@@ -2485,23 +2485,27 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
 +
 +        last_open = open;
 +        if (open) {
-+            static const char *const labels[6] = {
-+                "FILTRO ANISO", "MSAA (PROX. CORRIDA)", "HUD CORRIDA", "VIBRACAO", "ACELERADOR ANALOGICO", "CONTADOR FPS"
++            static const char *const labels[2][6] = {
++                { "FILTRO ANISO", "MSAA (PROX. CORRIDA)", "HUD CORRIDA", "VIBRACAO", "ACELERADOR ANALOGICO", "CONTADOR FPS" },
++                { "ANISO FILTER", "MSAA (NEXT RACE)", "RACE HUD", "VIBRATION", "ANALOG THROTTLE", "FPS COUNTER" }
 +            };
-+            static const char *const pedals[3] = { "SUAVE", "NORMAL", "RAPIDO" };
++            static const char *const pedals[2][3] = { { "SUAVE", "NORMAL", "RAPIDO" }, { "SOFT", "NORMAL", "QUICK" } };
++            char lang[8];                       /* LANG=en: the launcher, from idioma.txt */
++            int en = cfg("LANG", lang, sizeof(lang)) != NULL && SDL_strncasecmp(lang, "en", 2) == 0;
++            const char *off = en ? "OFF" : "DESL";
 +            int pedal = SDL_GetAtomicInt(&g_gm_pedal);
 +            char vals[6][16];
 +            int i;
 +
-+            if (aniso == 0) SDL_strlcpy(vals[0], "DESL", sizeof(vals[0]));
++            if (aniso == 0) SDL_strlcpy(vals[0], off, sizeof(vals[0]));
 +            else SDL_snprintf(vals[0], sizeof(vals[0]), "%dX", aniso);
-+            if (msaa == 0) SDL_strlcpy(vals[1], "DESL", sizeof(vals[1]));
++            if (msaa == 0) SDL_strlcpy(vals[1], off, sizeof(vals[1]));
 +            else SDL_snprintf(vals[1], sizeof(vals[1]), "%dX", msaa);
 +            SDL_strlcpy(vals[2], hwide ? "16:9" : "4:3", sizeof(vals[2]));
-+            if (rumble <= 0) SDL_strlcpy(vals[3], "DESL", sizeof(vals[3]));
++            if (rumble <= 0) SDL_strlcpy(vals[3], off, sizeof(vals[3]));
 +            else SDL_snprintf(vals[3], sizeof(vals[3]), "%d%%", rumble);
-+            SDL_strlcpy(vals[4], pedal < 0 ? "DESL" : pedals[pedal], sizeof(vals[4]));
-+            SDL_strlcpy(vals[5], fps ? "LIG" : "DESL", sizeof(vals[5]));
++            SDL_strlcpy(vals[4], pedal < 0 ? off : pedals[en][pedal], sizeof(vals[4]));
++            SDL_strlcpy(vals[5], fps ? (en ? "ON" : "LIG") : off, sizeof(vals[5]));
 +
 +            gm_fill(px, GM_W, GM_H, 0, 0, GM_W, GM_H, bg);
 +            gm_fill(px, GM_W, GM_H, 0, 0, GM_W, 13, hdr);
@@ -2510,18 +2514,18 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
 +            gm_fill(px, GM_W, GM_H, 0, 0, 1, GM_H, bdr);
 +            gm_fill(px, GM_W, GM_H, GM_W - 1, 0, 1, GM_H, bdr);
 +            gm_fill(px, GM_W, GM_H, 1, 13, GM_W - 2, 1, bdr);
-+            gm_puts(px, GM_W, GM_H, 50, 4, "OPCOES GRAFICAS TRIMUI", acc);
++            gm_puts(px, GM_W, GM_H, 50, 4, en ? "TRIMUI GRAPHICS OPTIONS" : "OPCOES GRAFICAS TRIMUI", acc);
 +            for (i = 0; i < 6; i++) {
 +                int y = 18 + i * 11;
 +                if (i == sel)
 +                    gm_fill(px, GM_W, GM_H, 2, y - 2, GM_W - 4, 9, selbg);
 +                gm_puts(px, GM_W, GM_H, 6, y, i == sel ? ">" : " ", acc);
-+                gm_puts(px, GM_W, GM_H, 14, y, labels[i], i == sel ? acc : txt);
++                gm_puts(px, GM_W, GM_H, 14, y, labels[en][i], i == sel ? acc : txt);
 +                SDL_snprintf(line, sizeof(line), "< %-6s >", vals[i]);
 +                gm_puts(px, GM_W, GM_H, 126, y, line, i == sel ? acc : txt);
 +            }
 +            gm_fill(px, GM_W, GM_H, 1, 85, GM_W - 2, 1, bdr);
-+            gm_puts(px, GM_W, GM_H, 8, 88, "ESQ/DIR:MUDAR   B/X:SALVAR E FECHAR", dim);
++            gm_puts(px, GM_W, GM_H, 8, 88, en ? "LEFT/RIGHT:CHANGE   B/X:SAVE AND CLOSE" : "ESQ/DIR:MUDAR   B/X:SALVAR E FECHAR", dim);
 +            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, GM_W, GM_H, TEX_PIXELS, GL_UNSIGNED_BYTE, px);
 +        } else {
 +            gm_fill(px, GM_W, GM_H, 0, 0, GM_W, GM_H, 0xff000000u);
@@ -2644,7 +2648,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  static int gl_load(void)
  {
  #define X(r, n, a) \
-@@ -567,7 +1089,30 @@ static int gl_setup(void)
+@@ -567,7 +1093,30 @@ static int gl_setup(void)
          return 0;
      lg("GL: %s | %s | %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER),
         (const char *)glGetString(GL_VENDOR));
@@ -2675,7 +2679,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      g_prog_present = link(k_vs_present, k_fs_present);
      g_prog_blit = link(k_vs_blit, k_fs_blit);
      g_prog_img = link(k_vs_blit, k_fs_img);
-@@ -613,12 +1158,51 @@ static int gl_setup(void)
+@@ -613,12 +1162,51 @@ static int gl_setup(void)
      return 1;
  }
  
@@ -2727,7 +2731,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[g_phys[w]]);
      glViewport(0, 0, g_RW, g_RH);
  }
-@@ -631,13 +1215,25 @@ static int rx(int x) { return (int)(((long long)x * g_RW + g_W / 2) / g_W); }
+@@ -631,13 +1219,25 @@ static int rx(int x) { return (int)(((long long)x * g_RW + g_W / 2) / g_W); }
  static int ry(int y) { return (int)(((long long)y * g_RH + g_H / 2) / g_H); }
  
  /* the single-sample FBO holding g_col[i] */
@@ -2754,7 +2758,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glDisable(GL_SCISSOR_TEST);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, g_fbo[i]);
      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_rfbo[i]);
-@@ -649,6 +1245,12 @@ static void read_game(int i, int x, int y, int w, int h)
+@@ -649,6 +1249,12 @@ static void read_game(int i, int x, int y, int w, int h)
  {
      resolve(i);
      glDisable(GL_SCISSOR_TEST);
@@ -2767,7 +2771,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(i));
      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_sfbo);
      glBlitFramebuffer(rx(x), ry(y), rx(x + w), ry(y + h), x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-@@ -673,10 +1275,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -673,10 +1279,14 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
          for (c = 0; c < w; c++) {
              unsigned v = px[(size_t)r * pitch + c];
              unsigned a = (orig == NULL || orig[(size_t)r * pitch + c] != v) ? 0xff000000u : 0;
@@ -2783,7 +2787,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glBindFramebuffer(GL_FRAMEBUFFER, g_fbo[i]);
      glViewport(0, 0, g_RW, g_RH);
      glDisable(GL_SCISSOR_TEST);
-@@ -695,15 +1301,28 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
+@@ -695,15 +1305,28 @@ static void write_game(int i, int x, int y, int w, int h, const unsigned short *
      bind_target();
  }
  
@@ -2813,7 +2817,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      } else if (g_scale_cfg > 0) {
          g_RW = w * g_scale_cfg;
          g_RH = h * g_scale_cfg;
-@@ -731,8 +1350,9 @@ static void render_size(int w, int h)
+@@ -731,8 +1354,9 @@ static void render_size(int w, int h)
  
  static void color_tex(GLuint t, int w, int h, GLint filt)
  {
@@ -2824,7 +2828,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-@@ -758,6 +1378,20 @@ static int fb_check(const char *what, int i)
+@@ -758,6 +1382,20 @@ static int fb_check(const char *what, int i)
  static int fb_create(int w, int h)
  {
      int i;
@@ -2845,7 +2849,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  
      if (g_fbo[0] == 0) {
          glGenFramebuffers(2, g_fbo);
-@@ -771,17 +1405,31 @@ static int fb_create(int w, int h)
+@@ -771,17 +1409,31 @@ static int fb_create(int w, int h)
      render_size(w, h);
      g_W = w;
      g_H = h;
@@ -2881,7 +2885,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
              glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, g_mscol[i]);
          } else {
              glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_col[i], 0);
-@@ -789,13 +1437,14 @@ static int fb_create(int w, int h)
+@@ -789,13 +1441,14 @@ static int fb_create(int w, int h)
          glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, g_depthrb);
          if (!fb_check("draw", i))
              return 0;
@@ -2897,7 +2901,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      color_tex(g_stex, w, h, GL_NEAREST);
      glBindFramebuffer(GL_FRAMEBUFFER, g_sfbo);
      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_stex, 0);
-@@ -815,7 +1464,12 @@ static int fb_create(int w, int h)
+@@ -815,7 +1468,12 @@ static int fb_create(int w, int h)
      g_W = w;
      g_H = h;
      bind_target();
@@ -2910,7 +2914,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      return 1;
  }
  
-@@ -923,16 +1577,32 @@ static void hd_upload(THd *d, const TpImage *img)
+@@ -923,16 +1581,32 @@ static void hd_upload(THd *d, const TpImage *img)
  
      glGenTextures(1, &d->id);
      glActiveTexture(GL_TEXTURE0);
@@ -2944,7 +2948,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      d->bytes = img->bytes;
      d->state = HD_READY;
      g_hdbytes += d->bytes;
-@@ -1037,7 +1707,9 @@ static void hd_keys(void)
+@@ -1037,7 +1711,9 @@ static void hd_keys(void)
      g_hdbytes = 0;
      g_hdfull = 0;
      hd_open();
@@ -2954,7 +2958,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      for (i = 0; i < g_ntex; i++) {
          g_tex[i].hd = NULL;
          if (g_hdpacks && g_tex[i].uploads != 0)
-@@ -1045,6 +1717,23 @@ static void hd_keys(void)
+@@ -1045,6 +1721,23 @@ static void hd_keys(void)
      }
  }
  
@@ -2978,7 +2982,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  static void apply_state(void)
  {
      TTex *t = tex_get(st.tex);
-@@ -1054,8 +1743,65 @@ static void apply_state(void)
+@@ -1054,8 +1747,65 @@ static void apply_state(void)
      int mip = st.filter && g_aniso > 0;
      int blocks = hd != NULL && hd->e->filter == TP_FILTER_BLOCKS;
      int a2c = batch_cutout(t, hd);
@@ -3044,7 +3048,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glUseProgram(g_prog);
      glUniform2f(u_scale, 2.0f / g_W, 2.0f / g_H);
      glUniform2f(u_half, 0.5f * g_W / g_RW, 0.5f * g_H / g_RH);
-@@ -1071,8 +1817,38 @@ static void apply_state(void)
+@@ -1071,8 +1821,38 @@ static void apply_state(void)
      glUniform3f(u_fogcol, ((st.fogcol >> 16) & 0xff) / 255.0f, ((st.fogcol >> 8) & 0xff) / 255.0f,
                  (st.fogcol & 0xff) / 255.0f);
      glUniform1i(u_tex, 0);
@@ -3083,7 +3087,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glBindSampler(0, g_sampler);
      glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_S, wrap);
      glSamplerParameteri(g_sampler, GL_TEXTURE_WRAP_T, wrap);
-@@ -1083,11 +1859,18 @@ static void apply_state(void)
+@@ -1083,11 +1863,18 @@ static void apply_state(void)
      if (g_hdpacks)
          glSamplerParameterf(g_sampler, GL_TEXTURE_LOD_BIAS, hd != NULL ? hd->e->lodbias : 0.0f);
      glUniform1i(u_a2c, a2c);
@@ -3103,7 +3107,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
          static const GLenum src[4] = { GL_SRC_ALPHA, GL_SRC_ALPHA, GL_ZERO, GL_DST_COLOR };
          static const GLenum dst[4] = { GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO };
          glEnable(GL_BLEND);
-@@ -1095,6 +1878,9 @@ static void apply_state(void)
+@@ -1095,6 +1882,9 @@ static void apply_state(void)
      } else {
          glDisable(GL_BLEND);
      }
@@ -3113,7 +3117,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      if (st.depth) {
          glEnable(GL_DEPTH_TEST);
          glDepthFunc(k_zfunc(st.zfunc));
-@@ -1103,6 +1889,12 @@ static void apply_state(void)
+@@ -1103,6 +1893,12 @@ static void apply_state(void)
          glDisable(GL_DEPTH_TEST);
          glDepthMask(GL_FALSE);
      }
@@ -3126,7 +3130,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  }
  
  /* The game turns the filter off (state 7) only to draw an image of more than 10 tiles, each its own texture: scaled up,
-@@ -1112,9 +1904,13 @@ static void image_begin(void)
+@@ -1112,9 +1908,13 @@ static void image_begin(void)
  {
      int i;
  
@@ -3140,7 +3144,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glUniform2f(u_half, 0.0f, 0.0f);    /* one texel per pixel: sample at the texel centers, not at their edges */
      if (!g_img) {
          glDisable(GL_SCISSOR_TEST);
-@@ -1187,22 +1983,203 @@ static void dump_batch(void)
+@@ -1187,22 +1987,203 @@ static void dump_batch(void)
      tp_dump_drawn(t->rec, area, st.clamp, st.blend, st.depth != 0, rep);
  }
  
@@ -3345,7 +3349,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  static int culled(const TVert *a, const TVert *b, const TVert *c)
  {
      float cross;
-@@ -1213,13 +2190,44 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
+@@ -1213,13 +2194,44 @@ static int culled(const TVert *a, const TVert *b, const TVert *c)
      return st.cull == 1 ? cross < 0.0f : cross >= 0.0f;
  }
  
@@ -3390,7 +3394,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  }
  
  static void tri(const TVert *a, const TVert *b, const TVert *c)
-@@ -1285,10 +2293,11 @@ static int save_buffer(int phys, const char *path)
+@@ -1285,10 +2297,11 @@ static int save_buffer(int phys, const char *path)
          return 0;
      resolve(phys);
      glBindFramebuffer(GL_READ_FRAMEBUFFER, tex_fbo(phys));
@@ -3404,7 +3408,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      if (s != NULL) {
          ok = SDL_SavePNG(s, path);
          if (!ok)
-@@ -1338,9 +2347,16 @@ int sdlv_save_front(const char *path)
+@@ -1338,9 +2351,16 @@ int sdlv_save_front(const char *path)
  }
  #endif
  
@@ -3421,7 +3425,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  
      glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
      client_size(&cw, &ch);
-@@ -1366,17 +2382,34 @@ static void present(void)
+@@ -1366,17 +2386,34 @@ static void present(void)
      glClearColor(0, 0, 0, 1);
      glClear(GL_COLOR_BUFFER_BIT);
      glViewport((cw - vw) / 2, (ch - vh) / 2, vw, vh);
@@ -3456,7 +3460,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      if (!g_hosted)                  /* nobody reads them; in the SDL build the exe does */
          SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
      bind_target();
-@@ -1441,6 +2474,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
+@@ -1441,6 +2478,22 @@ static int convert(int fmt, const void *src, const unsigned *pal, int n, unsigne
      return 0;
  }
  
@@ -3479,7 +3483,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  /* ---- exports ---- */
  
  static void setup_about(void)
-@@ -1504,6 +2553,18 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1504,6 +2557,18 @@ EXPORT int __stdcall THRASH_init(void)
          g_log = SDL_IOFromFile(buf, "w");
      if (cfg("VSYNC", buf, sizeof(buf)) != NULL)
          g_vsync = atoi(buf);
@@ -3498,7 +3502,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      if (cfg("DUMP", buf, sizeof(buf)) != NULL) {
          scopy(g_dump_dir, buf, sizeof(g_dump_dir));
          SDL_CreateDirectory(g_dump_dir);
-@@ -1512,12 +2573,31 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1512,12 +2577,31 @@ EXPORT int __stdcall THRASH_init(void)
          g_dump_every = atoi(buf);
      if (cfg("SCALE", buf, sizeof(buf)) != NULL && atoi(buf) >= 0)
          g_scale_cfg = atoi(buf);
@@ -3531,7 +3535,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      if (cfg("ALPHA_TO_COVERAGE", buf, sizeof(buf)) != NULL)
          g_a2c = atoi(buf) != 0;
      if (cfg("SMOOTH_IMAGES", buf, sizeof(buf)) != NULL)
-@@ -1556,12 +2636,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1556,12 +2640,14 @@ EXPORT int __stdcall THRASH_init(void)
      fail("builtin: not in the x87 build of x86-64 (use the null driver, or the build with SSE)");
      return 0;
  #endif
@@ -3546,7 +3550,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      g_ctx = SDL_GL_CreateContext(g_win);
      if (g_ctx == NULL) {
          fail("SDL_GL_CreateContext: %s", SDL_GetError());
-@@ -1572,12 +2654,37 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1572,12 +2658,37 @@ EXPORT int __stdcall THRASH_init(void)
      g_gl_thread = SDL_GetCurrentThreadID();
      if (!gl_setup())
          return 0;
@@ -3584,7 +3588,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g_maxtex);
      if (g_maxtex > TP_MAX_SIZE)
          g_maxtex = TP_MAX_SIZE;
-@@ -1585,6 +2692,22 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1585,6 +2696,22 @@ EXPORT int __stdcall THRASH_init(void)
          g_texfmts |= 1 << TP_BC1 | 1 << TP_BC3;
      if (SDL_GL_ExtensionSupported("GL_ARB_texture_compression_bptc"))
          g_texfmts |= 1 << TP_BC7;
@@ -3607,7 +3611,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      if (g_aniso > 0 && SDL_GL_ExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
          GLint lim = 1;
          glGetIntegerv(GL_MAX_ANISO_LIMIT, &lim);
-@@ -1592,10 +2715,14 @@ EXPORT int __stdcall THRASH_init(void)
+@@ -1592,10 +2719,14 @@ EXPORT int __stdcall THRASH_init(void)
              g_aniso = lim;
          g_aniso_ok = 1;
      }
@@ -3622,7 +3626,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      lg("init ok (SDL %d.%d.%d, vsync %d)", SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_MICRO_VERSION, g_vsync);
      return 1;
  }
-@@ -1606,8 +2733,20 @@ EXPORT int __stdcall THRASH_setvideomode(int mode, int nbuf, int zbuf)
+@@ -1606,8 +2737,20 @@ EXPORT int __stdcall THRASH_setvideomode(int mode, int nbuf, int zbuf)
      if (mode < 1 || mode > NMODES || !on_gl_thread())
          return 0;
      flush();
@@ -3643,7 +3647,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      g_mode = mode;
      set_defaults(zbuf);
      g_clip[0] = g_clip[1] = 0;
-@@ -1624,14 +2763,18 @@ static GLuint tex_new(int w, int h)
+@@ -1624,14 +2767,18 @@ static GLuint tex_new(int w, int h)
      int lv = 0;
  
      glGenTextures(1, &id);
@@ -3664,7 +3668,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      return id;
  }
  
-@@ -1659,6 +2802,10 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
+@@ -1659,6 +2806,10 @@ EXPORT int __stdcall THRASH_talloc(int w, int h, int fmt, int palfmt, int nmips)
      t->h = h;
      t->fmt = fmt;
      t->cutout = 0;
@@ -3675,7 +3679,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      t->cut_id = 0;
      t->hash = 0;
      t->hd = NULL;
-@@ -1673,16 +2820,87 @@ static void tex_upload(GLuint id, int w, int h)
+@@ -1673,16 +2824,87 @@ static void tex_upload(GLuint id, int w, int h)
  {
      int lv = 0;
  
@@ -3765,7 +3769,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
  static TPainted *g_painted;
  static int g_npainted, g_cappainted;
  
-@@ -1787,9 +3005,22 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
+@@ -1787,9 +3009,22 @@ EXPORT int __stdcall THRASH_tupdate(int h, void *pixels, unsigned *pal)
          return 0;
      }
      flush();
@@ -3788,7 +3792,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      tex_upload(t->id, t->w, t->h);
      if (t->cutout && g_a2c != 0 && g_msaa > 1) {
          if (t->cut_id == 0)
-@@ -1808,6 +3039,7 @@ EXPORT int __stdcall THRASH_treset(void)
+@@ -1808,6 +3043,7 @@ EXPORT int __stdcall THRASH_treset(void)
      if (!on_gl_thread())
          return 1;
      flush();
@@ -3796,7 +3800,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      tp_dump_write();
      for (i = 0; i < g_ntex; i++)
          if (g_tex[i].id)
-@@ -1824,7 +3056,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1824,7 +3060,13 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
  {
      float f;
  
@@ -3810,7 +3814,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      switch (state) {
      case 1:
          if (!g_ready) { st.tex = v; return 1; }
-@@ -1853,6 +3091,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1853,6 +3095,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          if (v < 0 || v > 2)
              return 0;
          CHANGE(filter, v);
@@ -3821,7 +3825,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
          if (v != 0)
              image_end();
          return 1;
-@@ -1873,10 +3115,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1873,10 +3119,10 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
              f = 1.0f / v;
          else
              memcpy(&f, &v, 4);
@@ -3834,7 +3838,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
          return 1;
      case 0x10:
          st.linewidth = (float)v;
-@@ -1891,7 +3133,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1891,7 +3137,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          if (v == 0 || v == 1)
              CHANGE(fogon, v);
          else if (v == 2 || v == 4 || v == 8)
@@ -3843,7 +3847,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
          else
              return 0;
          return 1;
-@@ -1914,7 +3156,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1914,7 +3160,7 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
      case 0x28:
          if (v < 0 || v > 7)
              return 0;
@@ -3852,7 +3856,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
          return 1;
      case 0x2e: case 0x65:
          memcpy(&f, &v, 4);
-@@ -1928,10 +3170,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
+@@ -1928,10 +3174,11 @@ EXPORT int __stdcall THRASH_setstate(unsigned state, intptr_t v)   /* v: pointer
          CHANGE(blend, v);
          return 1;
      case 0x39: case 0x6a:
@@ -3865,7 +3869,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      return 0;   /* as the hardware drivers: 0x25 (no poll timer), software-only states, unknown */
  }
  
-@@ -1950,8 +3193,10 @@ EXPORT int __stdcall THRASH_window(int n)
+@@ -1950,8 +3197,10 @@ EXPORT int __stdcall THRASH_window(int n)
  {
      if (n < 0 || n > 2)
          return 0;
@@ -3877,7 +3881,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      g_cur_win = n;
      return 1;
  }
-@@ -1963,13 +3208,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
+@@ -1963,13 +3212,29 @@ EXPORT int __stdcall THRASH_clearwindow(void)
      flush();
      bind_target();
      if (g_clip[2] > g_clip[0] && g_clip[3] > g_clip[1]) {
@@ -3907,7 +3911,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
          glDisable(GL_SCISSOR_TEST);
      }
      return 1;
-@@ -1991,6 +3252,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
+@@ -1991,6 +3256,35 @@ EXPORT int __stdcall THRASH_pageflip(void)
      if (!on_gl_thread())
          return 1;
      flush();
@@ -3943,7 +3947,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      t = g_phys[1];
      g_phys[1] = g_phys[2];
      g_phys[2] = t;
-@@ -2026,7 +3316,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
+@@ -2026,7 +3320,7 @@ EXPORT void *__stdcall THRASH_lockwindow(void)
      flush();
      lock_toggle(1);
      read_game(g_phys[w], 0, 0, g_W, g_H);
@@ -3952,7 +3956,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      memcpy(g_lockorig[w], g_lockbuf[w], (size_t)g_W * g_H * 2);
      bind_target();
      g_locked = w;
-@@ -2064,13 +3354,20 @@ static int rect_ok(int x, int y, int w, int h)
+@@ -2064,13 +3358,20 @@ static int rect_ok(int x, int y, int w, int h)
  EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
  {
      int win = g_cur_win == 2 ? 2 : 1;
@@ -3974,7 +3978,7 @@ index 9b973b86c326e3cca771322edb2a4145ff321b4d..0ee16fad01daafb5b3cd5bbdde07f8dc
      bind_target();
      lock_toggle(0);
      {
-@@ -2092,6 +3389,148 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
+@@ -2092,6 +3393,148 @@ EXPORT int __stdcall THRASH_readrect(int x, int y, int w, int h, void *buf)
      return 1;
  }
  

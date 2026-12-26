@@ -14,7 +14,7 @@ python3 -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.a
 command -v busybox >/dev/null || { echo "launcher_test: falta o busybox (apt install busybox)"; exit 1; }
 mkdir "$T/bb"; for c in find head tr cut grep date sleep uname cat; do ln -s "$(command -v busybox)" "$T/bb/$c"; done; PATH=$T/bb:$PATH
 G=$T/roms/ports/nfs4hs; export XDG_DATA_HOME=$T/x HOME=$T
-printf '#!/bin/sh\necho "RODOU em $(pwd) render=$SDL3THRASH_RENDER fxaa=$SDL3THRASH_FXAA wide=$NFS4SDL_WIDESCREEN driver=$SDL_VIDEO_DRIVER mapa=$SDL_GAMECONTROLLERCONFIG lib=$LD_LIBRARY_PATH"\n' | tee "$G/nfs4_sdl" > "$G/render_test"
+printf '#!/bin/sh\necho "RODOU em $(pwd) render=$SDL3THRASH_RENDER fxaa=$SDL3THRASH_FXAA wide=$NFS4SDL_WIDESCREEN driver=$SDL_VIDEO_DRIVER mapa=$SDL_GAMECONTROLLERCONFIG lib=$LD_LIBRARY_PATH idioma=$SDL3THRASH_LANG"\n' | tee "$G/nfs4_sdl" > "$G/render_test"
 ok() { if grep -q "$2" "$3"; then echo "ok   $1"; else echo "FALHA $1"; cat "$3"; rc=1; fi; }
 I=$T/roms/ports/Imgs; mkdir "$I"; echo minha > "$I/NFS4 Diagnostico.png"
 bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "sem dados: recusa" "MENSAGEM Faltam" "$G/log.txt"
@@ -29,6 +29,10 @@ ok "pedais: ligados sem a linha" "pedais=1 zona_morta=12" "$G/log.txt"
 ok "vibracao: padrao" "vibracao: 100 motor=nenhum" "$G/log.txt"
 printf "# x\r\nconfirmar = B\r\nvoltar=a\r\ngatilhos = eixo\r\n" > "$G/controles.txt"
 bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "controles: trocados" "confirmar=b voltar=a pausa=start gatilhos=0" "$G/log.txt"
+cp "$G/controls.en.txt" "$G/controles.txt"; echo en > "$G/idioma.txt"
+sed -i 's/^confirm = a/confirm = b/; s/^dead_zone = 12/dead_zone = 20/; s/^triggers = buttons/triggers = axis/; s/^right_stick = pedals/right_stick = commands/; s/^vibration = 100/vibration = 40/' "$G/controles.txt"
+bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "ingles: controles" "confirmar=b voltar=b pausa=start gatilhos=0" "$G/log.txt"; ok "ingles: pedais" "pedais=0 zona_morta=20" "$G/log.txt"; ok "ingles: vibracao" "vibracao: 40" "$G/log.txt"; ok "ingles: idioma" "idioma=en" "$G/log.txt"
+mv "$G/gamedata/DATA/CARS" "$T/carros"; bash "$T/roms/ports/NFS4 High Stakes.sh"; ok "ingles: mensagem" "MENSAGEM Game files missing" "$G/log.txt"; mv "$T/carros" "$G/gamedata/DATA/CARS"; rm "$G/idioma.txt"
 bash "$T/roms/ports/NFS4 Diagnostico.sh"; ok "diagnostico" "RODOU em $G render=640x480 fxaa=0 wide= driver=tg5040" "$G/diagnostico/render.txt"
 ok "diagnostico: velocidade" "render=854x480" "$G/diagnostico/velocidade_854x480.txt"; ok "diagnostico: 1280x720" "render=1280x720" "$G/diagnostico/velocidade_1280x720.txt"; ok "diagnostico: sistema" "== entrada" "$G/diagnostico/sistema.txt"
 cmp -s "$G/cover.png" "$I/NFS4 High Stakes.png" && grep -q minha "$I/NFS4 Diagnostico.png" && echo "ok   capa: copia e respeita a existente" || { echo "FALHA capa"; rc=1; }

@@ -18,6 +18,7 @@ no código do jogo, leia também `upstream/AGENTS.md`: as regras dele valem dent
 | `tools/`, `tools/device/` | scripts gerais e do portátil | sim |
 | `tests/render/` | teste do renderer sem arquivos do jogo | sim |
 | `port/` | lançadores e pacote do PortMaster | sim |
+| `tools/installer/` | instalador de Windows (motor, janela, artes, testes) | sim |
 | `docs/` | análises (`docs/gles.md`) | sim |
 | `ext/`, `build/` | toolchains baixados e saídas | não |
 | `iso/`, `jogo/` | arquivos comerciais do usuário | **nunca** |
@@ -60,6 +61,10 @@ bash tools/device/headless_qemu.sh        # WSL: a mesma rede com o binário do 
 bash tools/unit_tests.sh linux|tg5040     # WSL: testes unitários do upstream
 bash tools/device/pack.sh                 # WSL: build/port/nfs4hs.zip
 bash tools/device/launcher_test.sh        # WSL: ensaio dos lançadores com um PortMaster falso
+python3 -I tools/installer/arte.py        # WSL: artes do instalador (só se mudarem)
+bash tools/installer/build.sh [cli|telas] # Git Bash: build/instalador/ (depois do pack.sh; leva o nfs4hs.zip dentro)
+bash tools/installer/testar.sh            # Git Bash: motor do instalador com cartões simulados (depois de build.sh cli)
+bash tools/installer/testar_telas.sh      # Git Bash: percorre e fotografa a janela, fora da área visível
 ```
 
 ## Armadilhas

@@ -1,2 +1,5 @@
-Copie para esta pasta o conteudo da SUA instalacao de Need for Speed: High Stakes 4.50 com o Modern Patch
-(Data, SaveData, nfs4.ini...). Nenhum arquivo do jogo acompanha este pacote.
+Copie para esta pasta as pastas DATA e SAVEDATA do SEU CD de Need for Speed: High Stakes de PC e, por cima, a pasta data e o
+nfs4.ini do Modern Patch. Nenhum arquivo do jogo acompanha este pacote. O instalador para Windows faz isso por voce.
+
+Copy the DATA and SAVEDATA folders of YOUR PC CD of Need for Speed: High Stakes here and, on top, the data folder and nfs4.ini
+of the Modern Patch. No game file comes with this package. The Windows installer does this for you.

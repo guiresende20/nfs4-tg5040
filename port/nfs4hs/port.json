@@ -8,7 +8,7 @@
     "porter": ["NFS4 Recomp TG5040"],
     "desc": "Need for Speed: High Stakes recompiled as a native 64-bit game (SDL3, OpenGL ES 3.0). Experimental, TrimUI Smart Pro.",
     "desc_md": null,
-    "inst": "Requires your own installed copy of the PC game, version 4.50 with the Modern Patch, copied to ports/nfs4hs/gamedata.",
+    "inst": "Requires your own copy of the Windows (PC) game: the DATA and SAVEDATA folders of the CD plus the menus and nfs4.ini of the Modern Patch, in ports/nfs4hs/gamedata. PlayStation files do not work.",
     "inst_md": null,
     "genres": ["racing"],
     "image": null,

@@ -134,6 +134,13 @@ static int mktex(int n, int fmt)
 }
 
 /* texto na tela do aparelho: letras de 3x5, cada linha um dígito octal */
+/* o lançador passa o idioma do idioma.txt */
+static int ingles(void)
+{
+    const char *l = SDL_getenv("SDL3THRASH_LANG");
+    return l != NULL && SDL_strncasecmp(l, "en", 2) == 0;
+}
+
 static void texto(float x, float y, float s, unsigned cor, const char *t)
 {
     static const char *const f[128] = {
@@ -153,6 +160,8 @@ static void texto(float x, float y, float s, unsigned cor, const char *t)
 
 static const char *const k_nome[] = { "A", "B", "X", "Y", "L", "R", "L2", "R2", "SELECT", "START", "CIMA", "BAIXO", "ESQ",
                                       "DIR", "ANALOG E", "ANALOG D" };
+
+static const char *const k_name[] = { "UP", "DOWN", "LEFT", "RIGHT", "STICK L", "STICK R" };
 
 /* RENDER_TEST_DEVICE=1: som (um tom de meio segundo) e controles (até 30 s mostrando e registrando eixos e botões) */
 static void device_probe(void)
@@ -194,13 +203,13 @@ static void device_probe(void)
         SDL_Event e;
         char s[32];
         reset(0xff102040);
-        texto(40, 24, 8, 0xffffffff, "APERTE CADA BOTAO");
-        SDL_snprintf(s, sizeof(s), "FALTAM %d S", (int)((end - SDL_GetTicks()) / 1000));
+        texto(40, 24, 8, 0xffffffff, ingles() ? "PRESS EACH BUTTON" : "APERTE CADA BOTAO");
+        SDL_snprintf(s, sizeof(s), ingles() ? "%d S LEFT" : "FALTAM %d S", (int)((end - SDL_GetTicks()) / 1000));
         texto(40, 80, 6, 0xffffc040, s);
         for (i = 0; i < 16; i++) {
             float x = 24 + (i & 3) * 150.f, y = 140 + (i >> 2) * 80.f;
             rect(x, y, x + 142, y + 68, feito >> i & 1 ? 0xff20a040 : 0xff304878);
-            texto(x + 8, y + 24, 4, 0xffffffff, k_nome[i]);
+            texto(x + 8, y + 24, 4, 0xffffffff, i >= 10 && ingles() ? k_name[i - 10] : k_nome[i]);
         }
         t_flip();
         while (SDL_PollEvent(&e)) {
@@ -411,7 +420,7 @@ int main(int argc, char **argv)
                 char s[48];
                 t_state(4, 0); t_state(1, 0);
                 rect(20, 410, 500, 470, 0xff000000);
-                SDL_snprintf(s, sizeof(s), "VELOCIDADE %s: %d S", et ? et : "", (int)((SDL_GetTicksNS() - t0) / 1000000000));
+                SDL_snprintf(s, sizeof(s), ingles() ? "SPEED %s: %d S" : "VELOCIDADE %s: %d S", et ? et : "", (int)((SDL_GetTicksNS() - t0) / 1000000000));
                 texto(32, 424, 6, 0xffffffff, s);
             }
             t_flip();

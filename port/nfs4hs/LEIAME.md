@@ -1,13 +1,18 @@
 # Need for Speed: High Stakes (recompilado) no TrimUI Smart Pro
 
-Experimental. Testado num Smart Pro com SpruceOS 4.7.0.
+(English: README.md)
+
+Experimental. Testado num Smart Pro com SpruceOS 4.7.0. É um port do jogo de **Windows**: dados da versão de PlayStation não
+servem.
+
+O jeito mais fácil é o instalador para Windows, que monta tudo a partir da sua ISO. À mão:
 
 1. Extraia o zip em `Roms/ports` do cartão (ou instale pelo PortMaster, autoinstall). No Spruce, o jogo aparece no
    sistema **PORTS**; as capas entram na lista depois da primeira vez que você abrir um dos dois itens.
 2. Rode primeiro **NFS4 Diagnostico**. Ele não precisa do jogo: mostra telas de teste, toca um tom e registra os botões
    por até 30 segundos (a tela mostra quais faltam); depois mede a velocidade em 2 etapas de até 10 segundos. O resultado fica em `nfs4hs/diagnostico/`.
-3. Copie sua instalação do jogo (PC, 4.50 com o Modern Patch) para `nfs4hs/gamedata/`. Ela pode ser montada sem instalar:
-   as pastas `DATA` e `SAVEDATA` do CD, com o conteúdo do Modern Patch por cima.
+3. Copie para `nfs4hs/gamedata/` as pastas `DATA` e `SAVEDATA` do CD do jogo de PC e, por cima, a pasta `data` e o `nfs4.ini`
+   do Modern Patch (https://veg.by/en/projects/nfs4/). Os `.exe` e `.dll` dele não são usados.
 4. Abra **NFS4 High Stakes**. O registro fica em `nfs4hs/log.txt` e em `gamedata/nfs4_sdl.log`.
 
 ## Imagem
@@ -76,3 +81,6 @@ O jogo **vibra** nas batidas e fora do asfalto. `vibracao` em `controles.txt` va
 para dormir, a corrida pausa sozinha.
 
 Sair à força: Start + Select.
+
+Idioma do painel, das mensagens e do diagnóstico: `idioma.txt` com `pt` ou `en` (sem o arquivo, português). `controls.en.txt` é o
+`controles.txt` com os nomes em inglês; os dois jeitos valem.
