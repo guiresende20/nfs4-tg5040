@@ -12,7 +12,9 @@ A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de
 
 ## Em andamento
 
-Nada. A branch `instalador` (local, sem commit) espera a decisão do usuário sobre commit, cartão e abertura do repositório.
+Nada. `v0.1.0-beta.1` publicada em 2026-12-26 no repositório público `nfs4-tg5040` (histórico limpo). Branches `antigo-*` e
+remoto `antigo` (privado) guardam o histórico velho: **nunca os envie ao `origin`**, que é público. Artes novas do instalador (geradas por
+IA) prontas para a `beta.2`: `testar.sh` 46 de 46, 66 fotos das telas sem corte. Falta o teste em cartão real.
 
 ## Feito, com evidência
 

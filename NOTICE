@@ -10,6 +10,8 @@ What the MIT License (LICENSE) covers
 -------------------------------------
 The original work of this repository: the installer (tools/installer/), the scripts (tools/), the tests (tests/), the
 launchers and covers (port/), the documentation, and our changes to the platform layer inside patches/.
+The pictures of the installer (tools/installer/arte/) were generated with AI (Google Gemini 3.1 Flash Image). The cars in
+them are fictional; no image of the game or of its box was used.
 
 What it does not cover
 ----------------------
