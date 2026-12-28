@@ -36,6 +36,22 @@ saía lavada (95,156,208 virava 164,205,233).
 Fora do GLES, o patch corrige: `-I` com espaços no compilador de recursos, `build.sh` que abortava sem `local.cfg`, e o
 link explícito de `pthread` e `dl`, que a glibc anterior à 2.34 exige.
 
+## O segundo núcleo (`sdl_vthread.h`)
+
+O jogo não chama mais o driver: grava as chamadas (com cópia dos vértices e das texturas) num buffer, e uma thread própria,
+dona do contexto OpenGL e de todo o estado do driver, as executa, com a troca de quadro. O driver em si não mudou. São dois
+buffers: o jogo fica no máximo um quadro à frente (até um quadro a mais entre o comando e a tela). O que devolve algo (criar
+textura, trocar de modo, ler pixels) espera a thread. `nucleos = 1` em `controles.txt` (`SDL3THRASH_THREAD=0`) desliga e volta
+às chamadas diretas. O registro ganha a linha `two cores:`, com o tempo ocupado e à espera de cada lado; com ela, o `rest` da
+linha `frames:` é o driver esperando o jogo.
+
+## O farol nas pistas noturnas
+
+O farol é uma segunda passada, somada, sobre os mesmos triângulos do chão, com x, y e z iguais e outro `rhw`. No Direct3D a
+profundidade é só o z; aqui ela passa por `z*w/w`, arredonda diferente e reprovava pixels em pentes escuros. O renderer
+OpenGL 3.3 do upstream tem o mesmo defeito. Correção: `glPolygonOffset` só na luz somada que não grava profundidade.
+`SDL3THRASH_LIGHTZ` é a força (1 é o padrão, 0 desliga).
+
 ## Riscos que só o aparelho responde
 
 - **Desempenho.** Cada troca de estado gera um lote com `glBufferData` no mesmo VBO, e o GE8300 é uma GPU por ladrilhos.

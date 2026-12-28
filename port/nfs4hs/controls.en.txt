@@ -17,3 +17,6 @@ dead_zone = 12
 
 # vibration: 0 (off) to 100. In the game, each effect is set in Options > Controllers
 vibration = 100
+
+# 2: the drawing uses a second core of the processor (faster). 1: all on one core, as before
+cores = 2

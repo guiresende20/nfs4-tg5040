@@ -61,6 +61,10 @@ v=$(opcao "zona_morta|dead_zone"); case "$v" in ''|*[!0-9]*) v=12 ;; esac
 export NFS4SDL_PADPEDALDEAD="$v"
 echo "analogico direito: pedais=$NFS4SDL_PADPEDALS zona_morta=$v"
 
+# o desenho num segundo núcleo; sem a linha no controles.txt (instalação antiga), fica ligado
+case "$(opcao "nucleos|cores")" in 1) export SDL3THRASH_THREAD=0 ;; *) export SDL3THRASH_THREAD=1 ;; esac
+echo "segundo nucleo: $SDL3THRASH_THREAD"
+
 # vibração: o motor é um pino do aparelho, não do controle. controles.txt: vibracao = 0 a 100
 MOTOR=/sys/class/gpio/gpio227/value
 v=$(opcao "vibracao|vibration"); case "$v" in ''|*[!0-9]*) v=100 ;; esac

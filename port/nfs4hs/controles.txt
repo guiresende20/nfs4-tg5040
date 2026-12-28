@@ -17,3 +17,6 @@ zona_morta = 12
 
 # vibração: 0 (desligada) a 100. No jogo, cada efeito se ajusta em Options > Controllers
 vibracao = 100
+
+# 2: o desenho usa um segundo núcleo do processador (mais rápido). 1: tudo num núcleo só, como antes
+nucleos = 2
