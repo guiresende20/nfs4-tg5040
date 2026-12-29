@@ -1,20 +1,20 @@
 # STATUS.md
 
-Atualizado em 2026-12-28 (Claude Code). Upstream fixado em `80c74da`; patch `ee83d0be1dcec7fe...` (SHA-256).
+Atualizado em 2026-12-29 (Claude Code). Upstream fixado em `80c74da`; patch `ee83d0be1dcec7fe...` (SHA-256).
 
 ## Resumo
 
 O jogo compila para o TG5040 (ARM64, glibc 2.31, OpenGL ES 3.0, SDL 3.4.20 com backend PowerVR), há um pacote pronto em
 `build/port/nfs4hs.zip`, e **com os dados reais a variante headless do portátil se comporta como a do Windows** (21 de
-21 roteiros idênticos, no QEMU). **O jogo já rodou no aparelho** (primeira versão, perfil `fidelidade`,
-cerca de 38 quadros/s numa corrida).
-A 2ª versão mostrou a corrida em tela inteira, mas ficou lenta (ring buffer de vértices); a 3ª, sem ele, corre em 853x480 entre 36 e 57 quadros/s. O jogo original (`nfs4.exe`) ainda não foi executado.
+21 roteiros idênticos, no QEMU). **No aparelho, corre em 1280x720 a cerca de 60 quadros/s** (2026-12-29, sessão de 112 min).
+O jogo original (`nfs4.exe`) ainda não foi executado.
 
 ## Em andamento
 
-Nada em código. Segundo núcleo e farol noturno aprovados no aparelho e na `main`. O `glFinish` da tela de pausa fica como está (decisão do usuário). `v0.1.0-beta.1` publicada em 2026-12-26 no repositório público `nfs4-tg5040` (histórico limpo). Branches `antigo-*` e
-remoto `antigo` (privado) guardam o histórico velho: **nunca os envie ao `origin`**, que é público. Artes novas do instalador (geradas por
-IA) prontas para a `beta.2`: `testar.sh` 46 de 46, 66 fotos das telas sem corte. Falta o teste em cartão real.
+Nada em código. Segundo núcleo e farol noturno aprovados no aparelho e na `main`. O `glFinish` da tela de pausa fica como
+está (decisão do usuário). `v0.1.0-beta.2` publicada em 2026-12-28 no repositório público `nfs4-tg5040` (histórico limpo):
+segundo núcleo, farol e artes novas do instalador. **O instalador ainda não foi testado em um cartão real.** Branches
+`antigo-*` e remoto `antigo` (privado) guardam o histórico velho: **nunca os envie ao `origin`**, que é público.
 
 ## Feito, com evidência
 
@@ -61,6 +61,7 @@ IA) prontas para a `beta.2`: `testar.sh` 46 de 46, 66 fotos das telas sem corte.
 | Instalador de Windows (`tools/installer/`, um `.exe`, C# do .NET Framework): lê ISO, CD ou pasta, confere a edição, baixa o Modern Patch do autor (só menus e `nfs4.ini`; nenhum `.exe` ou `.dll` dele é gravado), instala, retoma, repara, atualiza e remove, com cópia dos saves | `testar.sh`: 46 de 46 com cartões simulados em pastas (ISO de PSX, cartão cheio, interrupção, arquivo corrompido, site fora do ar); dados iguais, byte a byte, aos de `jogo/nfs4hs`; `testar_telas.sh`: a janela percorrida em 100% e 150%, nos 2 idiomas (cancelar, voltar, retomar, atualizar, remover), 66 fotos sem texto cortado; o jogo abre com o resultado: vídeo, menus e corrida pelo menu, no PC. **Não testado num cartão real (a detecção da unidade removível e a leitura sem cache em FAT32/exFAT nunca rodaram), no aparelho, nem em outro PC** |
 | Segundo núcleo: o driver de vídeo numa thread própria (`sdl_vthread.h`, `docs/gles.md`); `nucleos = 1` desliga | PC: 158 de 158 imagens idênticas com e sem ela (5 roteiros e uma corrida noturna), e mais 5 corridas (MSAA 4x, cabine, leitura do sol, e de noite e de dia em 1280x720 com anisotrópico 4x e HUD 16:9); painel TrimUI mexido em plena corrida; SIGTERM na corrida e no menu sai com código 0 em até 0,2 s; ThreadSanitizer no `render_test`: 0 avisos; rede 21 de 21 no Windows e no QEMU (esta sem desenhar); renderer ARM64 11 de 11 no QEMU. PC |
 | **Aparelho, segundo núcleo (`1f7c4fe`)**, registro em `build/aparelho12`, 1280x720, anisotrópico 4x, HUD 16:9 | correndo: 321 trechos de 5 s, média no limite de 60, mínimo 55,9 (760 lotes), só 1 abaixo de 57; jogo ocupado no máximo 10,7 ms, desenho até 18 ms. As quedas que restam (44 a 57) são trechos com um `THRASH_sync` por quadro, que é o da tela de pausa (`rframe_draw_frame`): `glFinish` de uns 8 a 10 ms. Atenção: antes desta versão essa espera caía no `rest`, que não era só jogo. A corrida anterior chegou a 1069 lotes; esta, a 760 |
+| **Aparelho, sessão longa (código de `1f7c4fe`)**, 112 min num só processo, registro lido pela rede (SFTPGo do spruce, só leitura) em 2026-12-29 | 1280x720: 923 trechos de 5 s, mediana 60,3 quadros/s, 15 abaixo de 57 e 5 abaixo de 50, mínimo 47,3; `rest` (jogo) p95 2,8 ms, máximo 11,8. Pior cena: dois trechos seguidos a 47-50 com cerca de 480 lotes, pista não identificada. Um quadro de 1 s na passagem do menu para a corrida (provável carregamento). 0 falhas de som, saída com código 0 |
 | Farol nas pistas noturnas: sumiram os pentes escuros no chão | PC (Mesa), pistas 3 e 5 à noite, e na 3 também cabine, MSAA 4x e tela dividida: só pixels mais claros, nenhum mais escuro; de dia (pista 6), imagem igual; estado dos carros igual. **Aparelho:** o usuário diz que o farol, a princípio, está ok |
 | Binários pedem glibc até 2.30 | `tools/device/elfcheck.sh` |
 
@@ -111,12 +112,10 @@ executado a partir do CD.
 
 ## Próximos passos
 
-1. **Usuário:** levar `build/port/nfs4hs.zip` ao portátil, rodar **NFS4 Diagnostico** e trazer `nfs4hs/diagnostico/`.
-2. **Usuário:** copiar o conteúdo de `jogo/nfs4hs` (530 MB) para `nfs4hs/gamedata/`, abrir **NFS4 High Stakes** e trazer
-   `nfs4hs/log.txt` e `gamedata/nfs4_sdl.log`. Medir os quadros em 1280x720.
-3. Camada 6: abrir o original e o desktop (precisa de autorização, abre janela) e comparar as cenas de `TESTES.md`.
-4. Ajustar os 4 roteiros que não rodam com os nossos dados: `options`, `career`, `career_auto`, `opt_display`.
-5. Otimizar só o que a medida apontar (`docs/gles.md`, Riscos).
+1. **Usuário:** testar o instalador da `beta.2` em um cartão real.
+2. Camada 6: abrir o original e o desktop (precisa de autorização, abre janela) e comparar as cenas de `TESTES.md`.
+3. Ajustar os 4 roteiros que não rodam com os nossos dados: `options`, `career`, `career_auto`, `opt_display`.
+4. Otimizar só o que a medida apontar (`docs/gles.md`, Riscos).
 
 ## Decisões
 
